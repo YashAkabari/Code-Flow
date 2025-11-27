@@ -24,7 +24,7 @@ export const useSettings = (): SettingsContextType => {
 }
 
 const defaultSettings: Settings = {
-    theme: "Dracula",
+    theme: "VS Code Dark",
     language: "Javascript",
     fontSize: 16,
     fontFamily: "Space Mono",
