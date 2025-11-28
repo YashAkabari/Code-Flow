@@ -1,5 +1,6 @@
 import illustration from "@/assets/illustration.svg"
 import FormComponent from "@/components/forms/FormComponent"
+import ProfessionalFormComponent from "@/components/forms/ProfessionalFormComponent"
 // import Footer from "@/components/common/Footer";
 
 function HomePage() {
@@ -14,7 +15,7 @@ function HomePage() {
                     />
                 </div>
                 <div className="flex w-full items-center justify-center sm:w-1/2">
-                    <FormComponent />
+                    <ProfessionalFormComponent />
                 </div>
             </div>
             {/* <Footer /> */}

@@ -6,7 +6,7 @@ import { ChangeEvent, FormEvent, useEffect, useRef } from "react"
 import { toast } from "react-hot-toast"
 import { useLocation, useNavigate } from "react-router-dom"
 import { v4 as uuidv4 } from "uuid"
-import logo from "@/assets/logo.svg"
+import logoMark from "@/assets/logo-mark.svg"
 
 const FormComponent = () => {
     const location = useLocation()
@@ -90,7 +90,11 @@ const FormComponent = () => {
 
     return (
         <div className="flex w-full max-w-[500px] flex-col items-center justify-center gap-4 p-4 sm:w-[500px] sm:p-8">
-            <img src={logo} alt="Logo" className="w-full"/>
+            <div className="w-full flex justify-center mb-4">
+                <div className="w-24 h-24 sm:w-28 sm:h-28 bg-[rgba(255,255,255,0.02)] rounded-full flex items-center justify-center">
+                    <img src={logoMark} alt="Logo" className="w-16 h-16 sm:w-20 sm:h-20 object-contain" />
+                </div>
+            </div>
             <form onSubmit={joinRoom} className="flex w-full flex-col gap-4">
                 <input
                     type="text"
