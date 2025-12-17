@@ -3,6 +3,8 @@ interface ChatMessage {
     message: string
     username: string
     timestamp: string
+    editedAt?: string
+    deleted?: boolean
 }
 
 interface ChatContext {

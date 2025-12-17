@@ -9,8 +9,13 @@ import path from "path"
 import * as userModel from "./models/userModel"
 import routes from "./routes"
 import { notFoundHandler, errorHandler } from "./middleware/errorHandler"
+import connectDB from "./config/db"
+import Chat from "./models/Chat"
 
 dotenv.config()
+
+// connect to MongoDB (if configured)
+connectDB()
 
 const app = express()
 
@@ -60,7 +65,17 @@ io.on("connection", (socket) => {
 		socket.join(roomId)
 		socket.broadcast.to(roomId).emit(SocketEvent.USER_JOINED, { user })
 		const users = userModel.getUsersInRoom(roomId)
-		io.to(socket.id).emit(SocketEvent.JOIN_ACCEPTED, { user, users })
+		// fetch persisted messages for this room (if DB available)
+		;(async () => {
+			try {
+				// only load non-deleted messages for the room
+				const messages = await Chat.find({ roomId, deleted: false }).sort({ createdAt: 1 }).lean()
+				io.to(socket.id).emit(SocketEvent.JOIN_ACCEPTED, { user, users, messages })
+			} catch (err) {
+				console.warn("failed to load messages for join", err)
+				io.to(socket.id).emit(SocketEvent.JOIN_ACCEPTED, { user, users, messages: [] })
+			}
+		})()
 	})
 
 	socket.on("disconnecting", () => {
@@ -169,13 +184,71 @@ io.on("connection", (socket) => {
 		socket.broadcast.to(roomId).emit(SocketEvent.USER_ONLINE, { socketId })
 	})
 
-	// Handle chat actions
-	socket.on(SocketEvent.SEND_MESSAGE, ({ message }) => {
-		const roomId = userModel.getRoomId(socket.id)
+	// Handle chat actions - persist and broadcast
+	socket.on(SocketEvent.SEND_MESSAGE, async ({ message, clientId }) => {
+		const user = userModel.getUserBySocketId(socket.id)
+		if (!user) return
+		const roomId = user.roomId
 		if (!roomId) return
-		socket.broadcast
-			.to(roomId)
-			.emit(SocketEvent.RECEIVE_MESSAGE, { message })
+		try {
+			const saved = await Chat.create({
+				roomId,
+				senderId: user.username,
+				senderName: user.username,
+				message: message.message ?? message.text ?? "",
+			})
+			const payload = { message: { id: saved._id, message: saved.message, username: saved.senderName, timestamp: saved.createdAt }, clientId }
+			io.to(roomId).emit(SocketEvent.RECEIVE_MESSAGE, payload)
+		} catch (err) {
+			console.error("failed to save message", err)
+			io.to(socket.id).emit("error", { message: "failed to save message" })
+		}
+	})
+
+	// Edit message
+	socket.on(SocketEvent.EDIT_MESSAGE, async ({ messageId, newText }) => {
+		const user = userModel.getUserBySocketId(socket.id)
+		if (!user) return
+		const roomId = user.roomId
+		if (!roomId) return
+		try {
+			const updated = await Chat.findByIdAndUpdate(
+				messageId,
+				{ message: newText, editedAt: new Date() },
+				{ new: true },
+			)
+			if (!updated) return
+			io.to(roomId).emit(SocketEvent.MESSAGE_EDITED, {
+				message: {
+					id: updated._id,
+					message: updated.message,
+					username: updated.senderName,
+					timestamp: updated.createdAt,
+					editedAt: updated.editedAt,
+				},
+			})
+		} catch (err) {
+			console.error("failed to edit message", err)
+		}
+	})
+
+	// Delete message (soft-delete)
+	socket.on(SocketEvent.DELETE_MESSAGE, async ({ messageId }) => {
+		const user = userModel.getUserBySocketId(socket.id)
+		if (!user) return
+		const roomId = user.roomId
+		if (!roomId) return
+		try {
+			const updated = await Chat.findByIdAndUpdate(
+				messageId,
+				{ deleted: true },
+				{ new: true },
+			)
+			if (!updated) return
+			io.to(roomId).emit(SocketEvent.MESSAGE_DELETED, { messageId })
+		} catch (err) {
+			console.error("failed to delete message", err)
+		}
 	})
 
 	// Handle cursor position and selection

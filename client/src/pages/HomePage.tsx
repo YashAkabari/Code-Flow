@@ -1,5 +1,4 @@
 import illustration from "@/assets/illustration.svg"
-import FormComponent from "@/components/forms/FormComponent"
 import ProfessionalFormComponent from "@/components/forms/ProfessionalFormComponent"
 // import Footer from "@/components/common/Footer";
 

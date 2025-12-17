@@ -1,6 +1,10 @@
 import { useAppContext } from "@/context/AppContext"
 import { useChatRoom } from "@/context/ChatContext"
 import { SyntheticEvent, useEffect, useRef } from "react"
+import { formatTimeOnly, formatSeparatorDate } from "@/utils/formateDate"
+import { LuPencil, LuTrash2 } from "react-icons/lu"
+import { useSocket } from "@/context/SocketContext"
+import { SocketEvent } from "@/types/socket"
 
 function ChatList() {
     const {
@@ -11,6 +15,7 @@ function ChatList() {
         setLastScrollHeight,
     } = useChatRoom()
     const { currentUser } = useAppContext()
+    const { socket } = useSocket()
     const messagesContainerRef = useRef<HTMLDivElement | null>(null)
 
     const handleScroll = (e: SyntheticEvent) => {
@@ -35,34 +40,74 @@ function ChatList() {
 
     return (
         <div
-            className="flex-grow overflow-auto rounded-md bg-darkHover p-2"
+            className="relative flex-grow overflow-auto rounded-md bg-darkHover p-2"
             ref={messagesContainerRef}
             onScroll={handleScroll}
         >
             {/* Chat messages */}
-            {messages.map((message, index) => {
-                return (
+            {messages.reduce<JSX.Element[]>((acc, message, index) => {
+                const prev = messages[index - 1]
+                const prevLabel = prev ? formatSeparatorDate(prev.timestamp) : null
+                const curLabel = formatSeparatorDate(message.timestamp)
+
+                const now = Date.now()
+                const msgTime = new Date(message.timestamp).getTime()
+                const isVeryRecent = isNaN(msgTime) ? false : now - msgTime < 3000 // 3s
+                // Always show separator for the first message; for others, suppress
+                // if the message is very recent to avoid a quick flicker on optimistic send
+                if (index === 0 || (!isVeryRecent && curLabel !== prevLabel)) {
+                    acc.push(
+                        <div key={`sep-${index}`} className="my-3 flex items-center justify-center">
+                            <div className="px-3 py-1 rounded-full bg-gray-200 text-gray-700 text-xs">{curLabel}</div>
+                        </div>,
+                    )
+                }
+
+                acc.push(
                     <div
-                        key={index}
+                        key={`msg-${index}`}
                         className={
-                            "mb-2 w-[80%] self-end break-words rounded-md bg-dark px-3 py-2" +
-                            (message.username === currentUser.username
-                                ? " ml-auto "
-                                : "")
+                            "mb-2 w-[80%] break-words rounded-md bg-dark px-3 pt-2 pb-3 relative" +
+                            (message.username === currentUser.username ? " ml-auto " : "")
                         }
                     >
-                        <div className="flex justify-between">
-                            <span className="text-xs text-primary">
-                                {message.username}
-                            </span>
-                            <span className="text-xs text-white">
-                                {message.timestamp}
-                            </span>
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs text-primary">{message.username}</span>
+                            {message.username === currentUser.username && (
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        title="Edit"
+                                        className="p-1 text-gray-400 hover:text-primary"
+                                        onClick={() => {
+                                            const newText = prompt("Edit message", message.message)
+                                            if (!newText || newText.trim() === message.message) return
+                                            socket.emit(SocketEvent.EDIT_MESSAGE, { messageId: message.id, newText })
+                                        }}
+                                    >
+                                        <LuPencil size={14} />
+                                    </button>
+                                    <button
+                                        title="Delete"
+                                        className="p-1 text-gray-400 hover:text-red-500"
+                                        onClick={() => {
+                                            if (!confirm("Delete this message for everyone?")) return
+                                            socket.emit(SocketEvent.DELETE_MESSAGE, { messageId: message.id })
+                                        }}
+                                    >
+                                        <LuTrash2 size={14} />
+                                    </button>
+                                </div>
+                            )}
                         </div>
-                        <p className="py-1">{message.message}</p>
-                    </div>
+                        <p className="py-1">{message.deleted ? <em className="text-sm text-gray-400">Message deleted</em> : message.message}</p>
+                        <span className="absolute right-2 bottom-1 text-[10px] text-gray-400">
+                            {formatTimeOnly(message.timestamp)}
+                        </span>
+                    </div>,
                 )
-            })}
+
+                return acc
+            }, [])}
         </div>
     )
 }

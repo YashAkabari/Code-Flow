@@ -3,9 +3,8 @@ import { useChatRoom } from "@/context/ChatContext"
 import { useSocket } from "@/context/SocketContext"
 import { ChatMessage } from "@/types/chat"
 import { SocketEvent } from "@/types/socket"
-import { formatDate } from "@/utils/formateDate"
 import { FormEvent, useRef } from "react"
-import { LuSendHorizonal } from "react-icons/lu"
+import { LuSendHorizontal } from "react-icons/lu"
 import { v4 as uuidV4 } from "uuid"
 
 function ChatInput() {
@@ -20,13 +19,17 @@ function ChatInput() {
         const inputVal = inputRef.current?.value.trim()
 
         if (inputVal && inputVal.length > 0) {
+            const clientId = uuidV4()
+            const isoNow = new Date().toISOString()
             const message: ChatMessage = {
-                id: uuidV4(),
+                id: clientId,
                 message: inputVal,
                 username: currentUser.username,
-                timestamp: formatDate(new Date().toISOString()),
+                timestamp: isoNow,
             }
-            socket.emit(SocketEvent.SEND_MESSAGE, { message })
+            // emit with clientId for reconciliation
+            socket.emit(SocketEvent.SEND_MESSAGE, { message, clientId })
+            // optimistic UI
             setMessages((messages) => [...messages, message])
 
             if (inputRef.current) inputRef.current.value = ""
@@ -48,7 +51,7 @@ function ChatInput() {
                 className="flex items-center justify-center rounded-r-md  bg-primary p-2 text-black"
                 type="submit"
             >
-                <LuSendHorizonal size={24} />
+                <LuSendHorizontal size={24} />
             </button>
         </form>
     )
