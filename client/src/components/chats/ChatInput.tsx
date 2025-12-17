@@ -15,6 +15,8 @@ function ChatInput() {
     const { socket } = useSocket()
     const { setMessages, showEmojiPicker, setShowEmojiPicker, editingMessage, setEditingMessage } = useChatRoom()
     const inputRef = useRef<HTMLInputElement | null>(null)
+    const pickerRef = useRef<HTMLDivElement | null>(null)
+    const emojiBtnRef = useRef<HTMLButtonElement | null>(null)
     const [inputValue, setInputValue] = useState("")
 
     const handleSendMessage = (e: FormEvent<HTMLFormElement>) => {
@@ -71,10 +73,33 @@ function ChatInput() {
         }
     }, [editingMessage])
 
+    // close emoji picker when clicking outside or pressing Escape
+    useEffect(() => {
+        function onDocMouseDown(e: MouseEvent) {
+            if (!showEmojiPicker) return
+            const target = e.target as Node
+            if (pickerRef.current && pickerRef.current.contains(target)) return
+            if (emojiBtnRef.current && emojiBtnRef.current.contains(target)) return
+            if (inputRef.current && inputRef.current.contains(target)) return
+            setShowEmojiPicker(false)
+        }
+
+        function onKeyDown(e: KeyboardEvent) {
+            if (e.key === "Escape" && showEmojiPicker) setShowEmojiPicker(false)
+        }
+
+        document.addEventListener("mousedown", onDocMouseDown)
+        document.addEventListener("keydown", onKeyDown)
+        return () => {
+            document.removeEventListener("mousedown", onDocMouseDown)
+            document.removeEventListener("keydown", onKeyDown)
+        }
+    }, [showEmojiPicker, setShowEmojiPicker])
+
     return (
         <div className="relative">
             {showEmojiPicker && (
-                <div className="absolute bottom-14 left-0 z-50">
+                <div className="absolute bottom-14 left-0 z-50" ref={pickerRef} onMouseDown={(e) => e.preventDefault()}>
                     <Picker data={data} onEmojiSelect={handleEmojiSelect} />
                 </div>
             )}
@@ -85,6 +110,7 @@ function ChatInput() {
             >
                 <button
                     type="button"
+                    ref={emojiBtnRef}
                     className="p-2 text-gray-400 hover:text-primary"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setShowEmojiPicker((prev) => !prev)}
