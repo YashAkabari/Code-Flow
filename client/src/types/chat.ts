@@ -1,3 +1,5 @@
+import { Dispatch, SetStateAction } from "react"
+
 interface ChatMessage {
     id: string
     message: string
@@ -16,6 +18,10 @@ interface ChatContext {
     setIsNewMessage: (isNewMessage: boolean) => void
     lastScrollHeight: number
     setLastScrollHeight: (lastScrollHeight: number) => void
+    showEmojiPicker: boolean
+    setShowEmojiPicker: Dispatch<SetStateAction<boolean>>
+    editingMessage: ChatMessage | null
+    setEditingMessage: Dispatch<SetStateAction<ChatMessage | null>>
 }
 
 export { ChatContext, ChatMessage }

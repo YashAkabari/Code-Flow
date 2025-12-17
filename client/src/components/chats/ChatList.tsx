@@ -13,6 +13,8 @@ function ChatList() {
         setIsNewMessage,
         lastScrollHeight,
         setLastScrollHeight,
+        setEditingMessage,
+        setShowEmojiPicker,
     } = useChatRoom()
     const { currentUser } = useAppContext()
     const { socket } = useSocket()
@@ -79,9 +81,8 @@ function ChatList() {
                                         title="Edit"
                                         className="p-1 text-gray-400 hover:text-primary"
                                         onClick={() => {
-                                            const newText = prompt("Edit message", message.message)
-                                            if (!newText || newText.trim() === message.message) return
-                                            socket.emit(SocketEvent.EDIT_MESSAGE, { messageId: message.id, newText })
+                                            setEditingMessage(message)
+                                            setShowEmojiPicker(false)
                                         }}
                                     >
                                         <LuPencil size={14} />

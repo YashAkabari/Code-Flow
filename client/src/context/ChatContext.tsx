@@ -26,6 +26,10 @@ function ChatContextProvider({ children }: { children: ReactNode }) {
     const [messages, setMessages] = useState<ChatMessage[]>([])
     const [isNewMessage, setIsNewMessage] = useState<boolean>(false)
     const [lastScrollHeight, setLastScrollHeight] = useState<number>(0)
+    // emoji picker state exposed to components
+    const [showEmojiPicker, setShowEmojiPicker] = useState<boolean>(false)
+    // currently editing message (populate input when set)
+    const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null)
 
     // receive single incoming message (socket)
     useEffect(() => {
@@ -57,6 +61,8 @@ function ChatContextProvider({ children }: { children: ReactNode }) {
             if (!msg) return
             const id = msg.id?.toString() ?? msg._id?.toString()
             setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, message: msg.message ?? m.message, editedAt: msg.editedAt ?? m.editedAt } : m)))
+            // clear local editing state if this message was being edited
+            setEditingMessage((prev) => (prev && prev.id === id ? null : prev))
         }
 
         const deleteHandler = (payload: any) => {
@@ -123,6 +129,10 @@ function ChatContextProvider({ children }: { children: ReactNode }) {
                 setIsNewMessage,
                 lastScrollHeight,
                 setLastScrollHeight,
+                showEmojiPicker,
+                setShowEmojiPicker,
+                editingMessage,
+                setEditingMessage,
             }}
         >
             {children}
