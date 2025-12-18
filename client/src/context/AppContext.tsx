@@ -4,7 +4,7 @@ import {
     DrawingData,
 } from "@/types/app"
 import { RemoteUser, USER_STATUS, User } from "@/types/user"
-import { ReactNode, createContext, useContext, useState } from "react"
+import { ReactNode, createContext, useContext, useEffect, useState } from "react"
 
 const AppContext = createContext<AppContextType | null>(null)
 
@@ -29,6 +29,45 @@ function AppContextProvider({ children }: { children: ReactNode }) {
         ACTIVITY_STATE.CODING,
     )
     const [drawingData, setDrawingData] = useState<DrawingData>(null)
+    const [drawingDirty, setDrawingDirty] = useState<boolean>(false)
+    const [fileDirty, setFileDirty] = useState<boolean>(false)
+
+    // persist drawing per room in localStorage
+    const setAndPersistDrawingData = (data: DrawingData) => {
+        setDrawingData(data)
+        try {
+            const rid = currentUser?.roomId || "_global"
+            const key = `drawing:${rid}`
+            if (data === null) {
+                localStorage.removeItem(key)
+            } else {
+                localStorage.setItem(key, JSON.stringify(data))
+            }
+            // persisted -> clear dirty flag
+            setDrawingDirty(false)
+        } catch (err) {
+            console.warn("failed to persist drawing data", err)
+        }
+    }
+
+    // load persisted drawing when room changes
+    useEffect(() => {
+        try {
+            const rid = currentUser?.roomId || "_global"
+            const key = `drawing:${rid}`
+            const raw = localStorage.getItem(key)
+            if (raw) {
+                const parsed = JSON.parse(raw)
+                setDrawingData(parsed)
+                setDrawingDirty(false)
+            } else {
+                setDrawingData(null)
+                setDrawingDirty(false)
+            }
+        } catch (err) {
+            console.warn("failed to load persisted drawing data", err)
+        }
+    }, [currentUser?.roomId])
 
     return (
         <AppContext.Provider
@@ -42,7 +81,11 @@ function AppContextProvider({ children }: { children: ReactNode }) {
                 activityState,
                 setActivityState,
                 drawingData,
-                setDrawingData,
+                setDrawingData: setAndPersistDrawingData,
+                drawingDirty,
+                setDrawingDirty,
+                fileDirty,
+                setFileDirty,
             }}
         >
             {children}

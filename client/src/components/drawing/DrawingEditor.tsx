@@ -22,7 +22,7 @@ function DrawingEditor() {
 
 function ReachEditor() {
     const editor = useEditor()
-    const { drawingData, setDrawingData } = useAppContext()
+    const { drawingData, setDrawingData, setDrawingDirty } = useAppContext()
     const { socket } = useSocket()
 
     const handleChangeEvent = useCallback(
@@ -30,6 +30,10 @@ function ReachEditor() {
             const snapshot = change.changes
             // Update the drawing data in the context
             setDrawingData(editor.store.getSnapshot())
+            try {
+                // mark drawing as dirty until persisted
+                setDrawingDirty(true)
+            } catch (err) {}
             // Emit the snapshot to the server
             socket.emit(SocketEvent.DRAWING_UPDATE, { snapshot })
         },

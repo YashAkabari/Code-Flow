@@ -21,6 +21,11 @@ interface AppContext {
     setActivityState: (state: ACTIVITY_STATE) => void
     drawingData: DrawingData
     setDrawingData: (data: DrawingData) => void
+    // dirty flags for conditional beforeunload
+    drawingDirty: boolean
+    setDrawingDirty: (v: boolean) => void
+    fileDirty: boolean
+    setFileDirty: (v: boolean) => void
 }
 
 export { ACTIVITY_STATE }

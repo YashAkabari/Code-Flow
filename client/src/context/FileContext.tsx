@@ -40,7 +40,7 @@ export const useFileSystem = (): FileContextType => {
 
 function FileContextProvider({ children }: { children: ReactNode }) {
     const { socket } = useSocket()
-    const { setUsers, drawingData, currentUser } = useAppContext()
+    const { setUsers, drawingData, currentUser, setFileDirty } = useAppContext()
 
     const [fileStructure, setFileStructure] =
         useState<FileSystemItem>(initialFileStructure)
@@ -77,6 +77,9 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             const key = `files:${rid}`
             const payload = { fileStructure, openFiles, activeFile }
             localStorage.setItem(key, JSON.stringify(payload))
+            try {
+                setFileDirty(false)
+            } catch (err) {}
         } catch (err) {
             console.warn("failed to persist files", err)
         }
@@ -455,6 +458,10 @@ function FileContextProvider({ children }: { children: ReactNode }) {
 
     const updateFileContent = useCallback(
         (fileId: string, newContent: string) => {
+            // mark file as dirty (unsaved) until persistence runs
+            try {
+                setFileDirty(true)
+            } catch (err) {}
             // Recursive function to find and update the file
             const updateFile = (directory: FileSystemItem): FileSystemItem => {
                 if (directory.type === "file" && directory.id === fileId) {

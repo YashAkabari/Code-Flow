@@ -1,13 +1,26 @@
 import { useSettings } from "@/context/SettingContext"
+import { useAppContext } from "@/context/AppContext"
 import { useEffect } from "react"
 
 function usePageEvents() {
     const { fontSize, setFontSize } = useSettings()
 
+    const { drawingDirty, fileDirty } = useAppContext()
+
     useEffect(() => {
-        // Intentionally no global beforeunload prompt; persistence handled elsewhere
-        return () => {}
-    }, [])
+        const beforeUnloadHandler = (e: BeforeUnloadEvent) => {
+            if (drawingDirty || fileDirty) {
+                const msg = "Changes you made may not be saved"
+                e.preventDefault()
+                e.returnValue = msg
+                return msg
+            }
+            return undefined
+        }
+
+        window.addEventListener("beforeunload", beforeUnloadHandler)
+        return () => window.removeEventListener("beforeunload", beforeUnloadHandler)
+    }, [drawingDirty, fileDirty])
 
     useEffect(() => {
         const handleWheel = (e: any) => {
