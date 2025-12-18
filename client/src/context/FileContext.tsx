@@ -40,7 +40,7 @@ export const useFileSystem = (): FileContextType => {
 
 function FileContextProvider({ children }: { children: ReactNode }) {
     const { socket } = useSocket()
-    const { setUsers, drawingData } = useAppContext()
+    const { setUsers, drawingData, currentUser } = useAppContext()
 
     const [fileStructure, setFileStructure] =
         useState<FileSystemItem>(initialFileStructure)
@@ -52,6 +52,35 @@ function FileContextProvider({ children }: { children: ReactNode }) {
     const [activeFile, setActiveFile] = useState<FileSystemItem | null>(
         openFiles[0],
     )
+
+    // load persisted file system for current room (if any)
+    useEffect(() => {
+        try {
+            const rid = currentUser?.roomId || "_global"
+            const key = `files:${rid}`
+            const raw = localStorage.getItem(key)
+            if (raw) {
+                const parsed = JSON.parse(raw)
+                if (parsed.fileStructure) setFileStructure(parsed.fileStructure)
+                if (Array.isArray(parsed.openFiles)) setOpenFiles(parsed.openFiles)
+                if (parsed.activeFile) setActiveFile(parsed.activeFile)
+            }
+        } catch (err) {
+            console.warn("failed to load persisted files", err)
+        }
+    }, [currentUser?.roomId])
+
+    // persist file system for current room
+    useEffect(() => {
+        try {
+            const rid = currentUser?.roomId || "_global"
+            const key = `files:${rid}`
+            const payload = { fileStructure, openFiles, activeFile }
+            localStorage.setItem(key, JSON.stringify(payload))
+        } catch (err) {
+            console.warn("failed to persist files", err)
+        }
+    }, [fileStructure, openFiles, activeFile, currentUser?.roomId])
 
     // Function to toggle the isOpen property of a directory (Directory Open/Close)
     const toggleDirectory = (dirId: Id) => {
