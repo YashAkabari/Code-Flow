@@ -16,9 +16,13 @@ function ChatList() {
         setEditingMessage,
         setShowEmojiPicker,
     } = useChatRoom()
-    const { currentUser } = useAppContext()
+    const { currentUser, room } = useAppContext()
     const { socket } = useSocket()
     const messagesContainerRef = useRef<HTMLDivElement | null>(null)
+
+	const isOwner = currentUser.role === "OWNER"
+	const isAdmin = currentUser.role === "ADMIN"
+	const canModerate = isOwner || isAdmin
 
     const handleScroll = (e: SyntheticEvent) => {
         const container = e.target as HTMLDivElement
@@ -75,32 +79,49 @@ function ChatList() {
                     >
                         <div className="flex items-center justify-between">
                             <span className="text-xs text-primary">{message.username}</span>
-                            {message.username === currentUser.username && (
+                            {(() => {
+                                const isSelfMessage = message.username === currentUser.username
+                                // Best-effort sender role detection from authoritative room state
+                                const senderRole = room?.members?.find((m) => m.name === message.username)?.role
+                                const canDelete =
+                                    isOwner ||
+                                    (isAdmin && senderRole !== "OWNER") ||
+                                    (!canModerate && isSelfMessage)
+
+                                // Show actions if user can edit (self) or can delete under current rules
+                                if (!isSelfMessage && !canDelete) return null
+
+                                return (
                                 <div className="flex items-center gap-2">
-                                    <button
-                                        title="Edit"
-                                        className="p-1 text-gray-400 hover:text-primary"
-                                        onClick={() => {
-                                            setEditingMessage(message)
-                                            setShowEmojiPicker(false)
+                                    {message.username === currentUser.username && (
+                                        <button
+                                            title="Edit"
+                                            className="p-1 text-gray-400 hover:text-primary"
+                                            onClick={() => {
+                                                setEditingMessage(message)
+                                                setShowEmojiPicker(false)
                                         }}
-                                    >
-                                        <LuPencil size={14} />
-                                    </button>
-                                    <button
-                                        title="Delete"
-                                        className="p-1 text-gray-400 hover:text-red-500"
-                                        onClick={() => {
-                                            if (!confirm("Delete this message for everyone?")) return
-                                            socket.emit(SocketEvent.DELETE_MESSAGE, { messageId: message.id })
-                                        }}
-                                    >
-                                        <LuTrash2 size={14} />
-                                    </button>
+                                        >
+                                            <LuPencil size={14} />
+                                        </button>
+                                    )}
+                                    {canDelete && (
+                                        <button
+                                            title="Delete"
+                                            className="p-1 text-gray-400 hover:text-red-500"
+                                            onClick={() => {
+                                                if (!confirm("Delete this message for everyone?")) return
+                                                socket.emit(SocketEvent.DELETE_MESSAGE, { messageId: message.id })
+                                            }}
+                                        >
+                                            <LuTrash2 size={14} />
+                                        </button>
+                                    )}
                                 </div>
-                            )}
+                            )
+                        })()}
                         </div>
-                        <p className="py-1">{message.deleted ? <em className="text-sm text-gray-400">Message deleted</em> : message.message}</p>
+                        <p className="py-1">{message.message}</p>
                         <span className="absolute right-2 bottom-1 text-[10px] text-gray-400">
                             {formatTimeOnly(message.timestamp)}
                         </span>

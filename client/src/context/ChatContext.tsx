@@ -68,7 +68,8 @@ function ChatContextProvider({ children }: { children: ReactNode }) {
         const deleteHandler = (payload: any) => {
             const messageId = payload?.messageId
             if (!messageId) return
-            setMessages((prev) => prev.map((m) => (m.id === messageId.toString() ? { ...m, deleted: true } : m)))
+			// Spec: remove deleted messages from UI (no optimistic delete)
+			setMessages((prev) => prev.filter((m) => m.id !== messageId.toString()))
         }
 
         socket.on(SocketEvent.MESSAGE_EDITED, editHandler)

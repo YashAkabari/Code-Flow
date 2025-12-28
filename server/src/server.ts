@@ -19,6 +19,7 @@ import { signRoomToken, verifyRoomToken } from "./auth/jwt"
 import { buildRoomState } from "./services/roomState"
 import { canSendMessage } from "./rbac/chatPermissions"
 import { getUserRoomRole } from "./rbac/resolveRole"
+import { canDeleteMessage } from "./rbac/messagePermissions"
 
 dotenv.config()
 
@@ -359,12 +360,47 @@ io.on("connection", (socket) => {
 		const roomId = user.roomId
 		if (!roomId) return
 		try {
-			const updated = await Chat.findByIdAndUpdate(
-				messageId,
-				{ deleted: true },
-				{ new: true },
-			)
-			if (!updated) return
+			const msg = await Chat.findById(messageId).lean()
+			if (!msg) return
+			// Ensure the message belongs to the requester's room
+			if ((msg as unknown as { roomId?: string | null }).roomId !== roomId) return
+
+			// race-safe no-op: if already deleted, re-emit deletion to keep clients consistent
+			if ((msg as unknown as { deleted?: boolean | null }).deleted) {
+				io.to(roomId).emit(SocketEvent.MESSAGE_DELETED, { messageId })
+				return
+			}
+
+			const actorRole = await getUserRoomRole(roomId, user.userId)
+			if (!actorRole) {
+				io.to(socket.id).emit("error", { message: "not_a_member" })
+				return
+			}
+
+			// REQUIRED FIX: ADMIN cannot delete OWNER messages
+			const senderUsername = ((msg as unknown as { senderId?: string | null }).senderId || (msg as unknown as { senderName?: string | null }).senderName || "")
+			let senderRole: RoomRole | null = null
+			if (senderUsername) {
+				const candidates = await DbUser.find({ username: senderUsername }).select("_id").lean()
+				if (candidates.length > 0) {
+					const candidateIds = candidates.map((u) => (u as unknown as { _id: unknown })._id) as unknown as any[]
+					const senderMember = await RoomMember.findOne({ roomId, userId: { $in: candidateIds } } as any).lean()
+					senderRole = (senderMember?.role as RoomRole) ?? null
+				}
+			}
+			if (actorRole === RoomRole.ADMIN && senderRole === RoomRole.OWNER) {
+				io.to(socket.id).emit("error", { message: "not_allowed" })
+				return
+			}
+
+			// In this app, messages are authored with senderId/senderName as username
+			const actorId = user.username
+			if (!canDeleteMessage(actorRole, actorId, msg as unknown as { senderId?: string; senderName?: string })) {
+				io.to(socket.id).emit("error", { message: "not_allowed" })
+				return
+			}
+
+			await Chat.findByIdAndUpdate(messageId, { deleted: true }, { new: true })
 			io.to(roomId).emit(SocketEvent.MESSAGE_DELETED, { messageId })
 		} catch (err) {
 			console.error("failed to delete message", err)
