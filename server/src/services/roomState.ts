@@ -1,0 +1,57 @@
+import mongoose from "mongoose"
+import Room from "../models/Room"
+import RoomMember from "../models/RoomMember"
+import { RoomRole } from "../types/rbac"
+import * as userModel from "../models/userModel"
+import type { ChatMode } from "../rbac/chatPermissions"
+
+export type RoomMemberState = {
+	// Required contract keys
+	id: string
+	name: string
+	role: RoomRole
+	// Extra fields used by existing UI
+	online: boolean
+}
+
+export type RoomState = {
+	roomId: string
+	chatMode: ChatMode
+	ownerId: string
+	members: RoomMemberState[]
+}
+
+const toUserDto = (doc: unknown): { _id: mongoose.Types.ObjectId; username: string } => {
+	return doc as { _id: mongoose.Types.ObjectId; username: string }
+}
+
+export const buildRoomState = async (roomId: string): Promise<RoomState> => {
+	const roomDoc = await Room.findOne({ roomId }).lean()
+	const chatMode = ((roomDoc as unknown as { chatMode?: ChatMode } | null)?.chatMode ?? "ALL") as ChatMode
+
+	const members = await RoomMember.find({ roomId }).populate("userId").lean()
+
+	const online = new Set(userModel.getUsersInRoom(roomId).map((u) => u.userId))
+
+	const memberStates: RoomMemberState[] = members.map((m) => {
+		const u = toUserDto(m.userId)
+		const userId = u._id.toString()
+		const role = (m.role as RoomRole) ?? RoomRole.USER
+		return {
+			id: userId,
+			name: u.username,
+			role,
+			online: online.has(userId),
+		}
+	})
+
+	const owner = members.find((m) => (m.role as RoomRole) === RoomRole.OWNER)
+	const ownerId = owner ? toUserDto(owner.userId)._id.toString() : ""
+
+	return {
+		roomId,
+		chatMode,
+		ownerId,
+		members: memberStates,
+	}
+}

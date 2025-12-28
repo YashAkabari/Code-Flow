@@ -4,6 +4,7 @@ import {
     DrawingData,
 } from "@/types/app"
 import { RemoteUser, USER_STATUS, User } from "@/types/user"
+import type { RoomState } from "@/types/room"
 import { ReactNode, createContext, useContext, useEffect, useState } from "react"
 
 const AppContext = createContext<AppContextType | null>(null)
@@ -25,6 +26,7 @@ function AppContextProvider({ children }: { children: ReactNode }) {
         username: "",
         roomId: "",
     })
+	const [room, setRoom] = useState<RoomState | null>(null)
     const [activityState, setActivityState] = useState<ACTIVITY_STATE>(
         ACTIVITY_STATE.CODING,
     )
@@ -76,6 +78,8 @@ function AppContextProvider({ children }: { children: ReactNode }) {
                 setUsers,
                 currentUser,
                 setCurrentUser,
+				room,
+				setRoom,
                 status,
                 setStatus,
                 activityState,

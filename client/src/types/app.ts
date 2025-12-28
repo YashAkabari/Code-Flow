@@ -1,5 +1,6 @@
 import { StoreSnapshot, TLRecord } from "@tldraw/tldraw"
 import { RemoteUser, User, USER_STATUS } from "./user"
+import type { RoomState } from "./room"
 
 type DrawingData = StoreSnapshot<TLRecord> | null
 
@@ -14,7 +15,9 @@ interface AppContext {
         users: RemoteUser[] | ((users: RemoteUser[]) => RemoteUser[]),
     ) => void
     currentUser: User
-    setCurrentUser: (user: User) => void
+    setCurrentUser: (user: User | ((prev: User) => User)) => void
+	room: RoomState | null
+    setRoom: (room: RoomState | null | ((prev: RoomState | null) => RoomState | null)) => void
     status: USER_STATUS
     setStatus: (status: USER_STATUS) => void
     activityState: ACTIVITY_STATE

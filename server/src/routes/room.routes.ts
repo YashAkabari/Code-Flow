@@ -1,0 +1,293 @@
+import { Router, type Response } from "express"
+import mongoose from "mongoose"
+import RoomMember from "../models/RoomMember"
+import Room from "../models/Room"
+import Chat from "../models/Chat"
+import User from "../models/User"
+import { requireJwtAuth, type AuthedRequest } from "../auth/middleware"
+import { getUserRoomRole } from "../rbac/resolveRole"
+import { RoomRole } from "../types/rbac"
+import { canDemoteUser, canPromoteUser, canRemoveUser, canTransferOwnership, canDeleteRoom } from "../rbac/permissions"
+import { canChangeChatMode, isChatMode, type ChatMode } from "../rbac/chatPermissions"
+import type { Server as SocketIoServer } from "socket.io"
+import { SocketEvent } from "../types/socket"
+import * as userModel from "../models/userModel"
+import { buildRoomState } from "../services/roomState"
+
+const router = Router()
+
+const getIo = (req: AuthedRequest): SocketIoServer => {
+	const io = req.app.get("io") as SocketIoServer | undefined
+	if (!io) throw new Error("Socket.IO server not initialized")
+	return io
+}
+
+const emitRoomUpdated = async (io: SocketIoServer, roomId: string) => {
+	const room = await buildRoomState(roomId)
+	io.to(roomId).emit(SocketEvent.ROOM_UPDATED, room)
+	return room
+}
+
+router.patch("/rooms/:roomId/chat-mode", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+	const chatMode = (req.body as { chatMode?: unknown } | null)?.chatMode
+
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+	if (!isChatMode(chatMode)) return res.status(400).json({ error: "invalid_chat_mode" })
+
+	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+	if (!canChangeChatMode(actorRole)) return res.status(403).json({ error: "forbidden" })
+
+	await Room.updateOne({ roomId }, { $set: { chatMode: chatMode as ChatMode } }, { upsert: true })
+
+	const io = getIo(req)
+	const room = await emitRoomUpdated(io, roomId)
+	return res.json(room)
+})
+
+router.get("/rooms/:roomId/me", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+	const role = await getUserRoomRole(roomId, req.auth.sub)
+	if (!role) return res.status(403).json({ error: "not_a_member" })
+
+	return res.json({ userId: req.auth.sub, username: req.auth.username, roomId, role })
+})
+
+router.get("/rooms/:roomId/members", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+
+	const members = await RoomMember.find({ roomId }).populate("userId").lean()
+	const online = new Set(userModel.getUsersInRoom(roomId).map((u) => u.userId))
+
+	return res.json(
+		members.map((m) => {
+			const u = m.userId as unknown as { _id: mongoose.Types.ObjectId; username: string }
+			return {
+				userId: u._id.toString(),
+				username: u.username,
+				roomId,
+				role: m.role,
+				online: online.has(u._id.toString()),
+			}
+		}),
+	)
+})
+
+router.get("/rooms/:roomId/state", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+	const role = await getUserRoomRole(roomId, req.auth.sub)
+	if (!role) return res.status(403).json({ error: "not_a_member" })
+
+	const room = await buildRoomState(roomId)
+	return res.json(room)
+})
+
+router.post(
+	"/rooms/:roomId/members/:targetUserId/promote",
+	requireJwtAuth,
+	async (req: AuthedRequest, res: Response) => {
+		const { roomId, targetUserId } = req.params
+		if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+		if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+		const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+		if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+
+		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+		if (!targetMember) return res.status(404).json({ error: "target_not_found" })
+
+		if (!canPromoteUser(actorRole, targetMember.role as RoomRole)) {
+			return res.status(403).json({ error: "forbidden" })
+		}
+
+		targetMember.role = RoomRole.ADMIN
+		await targetMember.save()
+
+		const io = getIo(req)
+		const room = await emitRoomUpdated(io, roomId)
+		return res.json(room)
+	},
+)
+
+router.post(
+	"/rooms/:roomId/members/:targetUserId/demote",
+	requireJwtAuth,
+	async (req: AuthedRequest, res: Response) => {
+		const { roomId, targetUserId } = req.params
+		if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+		if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+		const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+		if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+
+		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+		if (!targetMember) return res.status(404).json({ error: "target_not_found" })
+
+		if (!canDemoteUser(actorRole, targetMember.role as RoomRole)) {
+			return res.status(403).json({ error: "forbidden" })
+		}
+
+		targetMember.role = RoomRole.USER
+		await targetMember.save()
+
+		const io = getIo(req)
+		const room = await emitRoomUpdated(io, roomId)
+		return res.json(room)
+	},
+)
+
+router.delete(
+	"/rooms/:roomId/members/:targetUserId",
+	requireJwtAuth,
+	async (req: AuthedRequest, res: Response) => {
+		const { roomId, targetUserId } = req.params
+		if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+		if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+		const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+		if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+
+		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+		if (!targetMember) return res.status(404).json({ error: "target_not_found" })
+
+		if (!canRemoveUser(actorRole, targetMember.role as RoomRole)) {
+			return res.status(403).json({ error: "forbidden" })
+		}
+
+		await RoomMember.deleteOne({ roomId, userId: targetUserId })
+
+		const io = getIo(req)
+		io.to(roomId).emit(SocketEvent.USER_REMOVED, { roomId, userId: targetUserId })
+
+		const socketId = userModel.getSocketIdByUserId(roomId, targetUserId)
+		if (socketId) {
+			io.to(socketId).emit(SocketEvent.USER_REMOVED, { roomId, userId: targetUserId })
+			const sock = io.sockets.sockets.get(socketId)
+			sock?.disconnect(true)
+		}
+
+		// Even if USER_REMOVED is emitted, ROOM_UPDATED must also be emitted
+		const room = await emitRoomUpdated(io, roomId)
+		return res.json(room)
+	},
+)
+
+router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+	const targetUserId = (req.body as { targetUserId?: string } | null)?.targetUserId
+
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+	if (!targetUserId) return res.status(400).json({ error: "target_required" })
+
+	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+
+	const currentOwner = await RoomMember.findOne({ roomId, role: RoomRole.OWNER })
+	if (!currentOwner) return res.status(409).json({ error: "owner_missing" })
+	if (currentOwner.userId.toString() !== req.auth.sub) return res.status(403).json({ error: "forbidden" })
+
+	const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+	if (!targetMember) return res.status(404).json({ error: "target_not_found" })
+	if ((targetMember.role as RoomRole) !== RoomRole.ADMIN) return res.status(400).json({ error: "target_must_be_admin" })
+	if (!canTransferOwnership(actorRole, targetMember.role as RoomRole)) return res.status(403).json({ error: "forbidden" })
+
+	currentOwner.role = RoomRole.ADMIN
+	targetMember.role = RoomRole.OWNER
+	await Promise.all([currentOwner.save(), targetMember.save()])
+
+	const io = getIo(req)
+	const room = await emitRoomUpdated(io, roomId)
+	return res.json(room)
+})
+
+router.post(
+	"/rooms/:roomId/members/:targetUserId/transfer-ownership",
+	requireJwtAuth,
+	async (req: AuthedRequest, res: Response) => {
+		const { roomId, targetUserId } = req.params
+		if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+		if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+		const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+		if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+
+		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+		if (!targetMember) return res.status(404).json({ error: "target_not_found" })
+
+		// Back-compat endpoint; keep same semantics as PATCH /transfer-ownership
+		if ((targetMember.role as RoomRole) !== RoomRole.ADMIN) {
+			return res.status(400).json({ error: "target_must_be_admin" })
+		}
+		if (!canTransferOwnership(actorRole, targetMember.role as RoomRole)) {
+			return res.status(403).json({ error: "forbidden" })
+		}
+
+		// Ensure single owner: current owner becomes ADMIN, target becomes OWNER
+		const currentOwner = await RoomMember.findOne({ roomId, role: RoomRole.OWNER })
+		if (!currentOwner) return res.status(409).json({ error: "owner_missing" })
+		if (currentOwner.userId.toString() !== req.auth.sub) {
+			// Enforce: ADMIN cannot modify OWNER (and only OWNER can transfer ownership)
+			return res.status(403).json({ error: "forbidden" })
+		}
+		if (targetMember.userId.toString() === currentOwner.userId.toString()) {
+			return res.status(400).json({ error: "already_owner" })
+		}
+
+		currentOwner.role = RoomRole.ADMIN
+		targetMember.role = RoomRole.OWNER
+		await Promise.all([currentOwner.save(), targetMember.save()])
+
+		const io = getIo(req)
+		const room = await emitRoomUpdated(io, roomId)
+		return res.json(room)
+	},
+)
+
+router.delete("/rooms/:roomId", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+	if (!canDeleteRoom(actorRole)) return res.status(403).json({ error: "forbidden" })
+
+	const io = getIo(req)
+
+	// Delete persisted data
+	await Promise.all([
+		Room.deleteOne({ roomId }),
+		RoomMember.deleteMany({ roomId }),
+		Chat.deleteMany({ roomId }),
+	])
+
+	// Even for deletes, emit final authoritative state (will be empty)
+	await emitRoomUpdated(io, roomId)
+	io.to(roomId).emit(SocketEvent.ROOM_DELETED, { roomId })
+
+	// Best-effort: disconnect sockets currently in that room
+	try {
+		const sockets = await io.in(roomId).fetchSockets()
+		sockets.forEach((s) => s.disconnect(true))
+	} catch {
+		// ignore
+	}
+
+	return res.json({ ok: true, roomId })
+})
+
+export default router

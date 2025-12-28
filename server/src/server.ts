@@ -11,6 +11,14 @@ import routes from "./routes"
 import { notFoundHandler, errorHandler } from "./middleware/errorHandler"
 import connectDB from "./config/db"
 import Chat from "./models/Chat"
+import Room from "./models/Room"
+import RoomMember from "./models/RoomMember"
+import DbUser from "./models/User"
+import { RoomRole } from "./types/rbac"
+import { signRoomToken, verifyRoomToken } from "./auth/jwt"
+import { buildRoomState } from "./services/roomState"
+import { canSendMessage } from "./rbac/chatPermissions"
+import { getUserRoomRole } from "./rbac/resolveRole"
 
 dotenv.config()
 
@@ -40,40 +48,130 @@ const io = new Server(server, {
 	pingTimeout: 60000,
 })
 
+// make io accessible to REST routes
+app.set("io", io)
+
 // In-memory user store handled by model: ./models/userModel.ts
 
 io.on("connection", (socket) => {
 	// Handle user actions
-	socket.on(SocketEvent.JOIN_REQUEST, ({ roomId, username }) => {
-		// Check is username exist in the room
-		const isUsernameExist = userModel.getUsersInRoom(roomId).filter((u) => u.username === username)
-		if (isUsernameExist.length > 0) {
-			io.to(socket.id).emit(SocketEvent.USERNAME_EXISTS)
-			return
-		}
-
-		const user: User = {
-			username,
-			roomId,
-			status: USER_CONNECTION_STATUS.ONLINE,
-			cursorPosition: 0,
-			typing: false,
-			socketId: socket.id,
-			currentFile: null,
-		}
-		userModel.addUser(user)
-		socket.join(roomId)
-		socket.broadcast.to(roomId).emit(SocketEvent.USER_JOINED, { user })
-		const users = userModel.getUsersInRoom(roomId)
-		// fetch persisted messages for this room (if DB available)
+	socket.on(SocketEvent.JOIN_REQUEST, ({ roomId, username, token }) => {
 		;(async () => {
 			try {
-				// only load non-deleted messages for the room
-				const messages = await Chat.find({ roomId, deleted: false }).sort({ createdAt: 1 }).lean()
-				io.to(socket.id).emit(SocketEvent.JOIN_ACCEPTED, { user, users, messages })
+				// token-based rejoin (refresh-safe)
+				let dbUserId: string | null = null
+				let resolvedUsername: string | null = null
+				if (typeof token === "string" && token.length > 0) {
+					try {
+						const claims = verifyRoomToken(token)
+						if (claims.roomId === roomId) {
+							dbUserId = claims.sub
+							resolvedUsername = claims.username
+						}
+					} catch {
+						// ignore invalid token; fall back to username join
+					}
+				}
+
+				// Create/find room
+				await Room.updateOne({ roomId }, { $setOnInsert: { roomId } }, { upsert: true })
+
+				let dbUser = null as null | { _id: unknown; username: string }
+				if (dbUserId) {
+					dbUser = await DbUser.findById(dbUserId).lean()
+					if (!dbUser) {
+						dbUserId = null
+					}
+				}
+
+				if (!dbUserId) {
+					// new join by username
+					if (typeof username !== "string" || username.trim().length < 3) {
+						io.to(socket.id).emit("error", { message: "invalid_username" })
+						return
+					}
+					const cleanUsername = username.trim()
+					// enforce username uniqueness per room at DB level
+					const existing = await RoomMember.find({ roomId }).populate("userId").lean()
+					const exists = existing.some((m) => {
+						const u = m.userId as unknown as { username?: string }
+						return (u.username || "").toLowerCase() === cleanUsername.toLowerCase()
+					})
+					if (exists) {
+						io.to(socket.id).emit(SocketEvent.USERNAME_EXISTS)
+						return
+					}
+
+					dbUser = await DbUser.create({ username: cleanUsername })
+					dbUserId = (dbUser as unknown as { _id: { toString(): string } })._id.toString()
+					resolvedUsername = cleanUsername
+				}
+
+				if (!dbUserId || !resolvedUsername) {
+					io.to(socket.id).emit("error", { message: "join_failed" })
+					return
+				}
+
+				// Create/find membership, first member becomes OWNER
+				let member = await RoomMember.findOne({ roomId, userId: dbUserId })
+				if (!member) {
+					const count = await RoomMember.countDocuments({ roomId })
+					const role = count === 0 ? RoomRole.OWNER : RoomRole.USER
+					member = await RoomMember.create({ roomId, userId: dbUserId, role })
+				}
+				const role = member.role as RoomRole
+
+				// Check is username exist in the room (in-memory) for active connections
+				const isUsernameExist = userModel
+					.getUsersInRoom(roomId)
+					.filter((u) => u.username === resolvedUsername)
+				if (isUsernameExist.length > 0 && isUsernameExist[0]?.userId !== dbUserId) {
+					io.to(socket.id).emit(SocketEvent.USERNAME_EXISTS)
+					return
+				}
+
+				const user: User = {
+					userId: dbUserId,
+					username: resolvedUsername,
+					roomId,
+					status: USER_CONNECTION_STATUS.ONLINE,
+					cursorPosition: 0,
+					typing: false,
+					socketId: socket.id,
+					currentFile: null,
+				}
+				userModel.addUser(user)
+				socket.join(roomId)
+				socket.broadcast.to(roomId).emit(SocketEvent.USER_JOINED, { user })
+
+				// attach role for connected users list by looking up DB roles
+				const users = userModel.getUsersInRoom(roomId)
+				const ids = users.map((u) => u.userId)
+				const roles = await RoomMember.find({ roomId, userId: { $in: ids } }).lean()
+				const roleMap = new Map(roles.map((m) => [m.userId.toString(), m.role as RoomRole]))
+				const usersWithRoles = users.map((u) => ({ ...u, role: roleMap.get(u.userId) || RoomRole.USER }))
+
+				const jwt = signRoomToken({ sub: dbUserId, roomId, username: resolvedUsername, role })
+
+				// fetch persisted messages for this room (if DB available)
+				try {
+					const messages = await Chat.find({ roomId, deleted: false }).sort({ createdAt: 1 }).lean()
+					io.to(socket.id).emit(SocketEvent.JOIN_ACCEPTED, { user: { ...user, role }, users: usersWithRoles, messages, token: jwt })
+				} catch (err) {
+					console.warn("failed to load messages for join", err)
+					io.to(socket.id).emit(SocketEvent.JOIN_ACCEPTED, { user: { ...user, role }, users: usersWithRoles, messages: [], token: jwt })
+				}
+
+				// Broadcast authoritative room state (roles + chatMode + online) via the single ROOM_UPDATED event
+				try {
+					const roomState = await buildRoomState(roomId)
+					io.to(roomId).emit(SocketEvent.ROOM_UPDATED, roomState)
+				} catch (err) {
+					console.warn("failed to build room state", err)
+				}
 			} catch (err) {
-				console.warn("failed to load messages for join", err)
-				io.to(socket.id).emit(SocketEvent.JOIN_ACCEPTED, { user, users, messages: [] })
+				console.error("join-request failed", err)
+				io.to(socket.id).emit("error", { message: "join_failed" })
 			}
 		})()
 	})
@@ -85,6 +183,16 @@ io.on("connection", (socket) => {
 		socket.broadcast.to(roomId).emit(SocketEvent.USER_DISCONNECTED, { user })
 		userModel.removeUserBySocketId(socket.id)
 		socket.leave(roomId)
+
+		// Keep room state in sync (online status) for all clients
+		;(async () => {
+			try {
+				const roomState = await buildRoomState(roomId)
+				io.to(roomId).emit(SocketEvent.ROOM_UPDATED, roomState)
+			} catch (err) {
+				console.warn("failed to build room state", err)
+			}
+		})()
 	})
 
 	// Handle file actions
@@ -191,6 +299,18 @@ io.on("connection", (socket) => {
 		const roomId = user.roomId
 		if (!roomId) return
 		try {
+			const actorRole = await getUserRoomRole(roomId, user.userId)
+			if (!actorRole) {
+				io.to(socket.id).emit("error", { message: "not_a_member" })
+				return
+			}
+			const roomDoc = await Room.findOne({ roomId }).lean()
+			const chatMode = ((roomDoc as unknown as { chatMode?: "ALL" | "HOST_ONLY" } | null)?.chatMode ?? "ALL")
+			if (!canSendMessage(actorRole, chatMode)) {
+				io.to(socket.id).emit("error", { message: "chat_readonly" })
+				return
+			}
+
 			const saved = await Chat.create({
 				roomId,
 				senderId: user.username,

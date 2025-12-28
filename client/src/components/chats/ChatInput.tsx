@@ -6,12 +6,13 @@ import { SocketEvent } from "@/types/socket"
 import { FormEvent, useEffect, useRef, useState } from "react"
 import { LuSendHorizontal, LuSmile } from "react-icons/lu"
 import { v4 as uuidV4 } from "uuid"
+import { loadRoomAuth } from "@/utils/roomAuth"
 
 import Picker from "@emoji-mart/react"
 import data from "@emoji-mart/data"
 
 function ChatInput() {
-    const { currentUser } = useAppContext()
+    const { currentUser, room } = useAppContext()
     const { socket } = useSocket()
     const { setMessages, showEmojiPicker, setShowEmojiPicker, editingMessage, setEditingMessage } = useChatRoom()
     const inputRef = useRef<HTMLInputElement | null>(null)
@@ -19,8 +20,16 @@ function ChatInput() {
     const emojiBtnRef = useRef<HTMLButtonElement | null>(null)
     const [inputValue, setInputValue] = useState("")
 
+    const selfId = currentUser.userId || (currentUser.roomId ? loadRoomAuth(currentUser.roomId)?.userId : undefined)
+    const myRole = room?.members.find((m) => m.id === selfId)?.role || currentUser.role || "USER"
+    const canWriteChat =
+        room?.chatMode === "ALL" ||
+        (room?.chatMode === "HOST_ONLY" && myRole !== "USER") ||
+        !room?.chatMode // if room state hasn't arrived yet, keep existing behavior
+
     const handleSendMessage = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault()
+		if (!canWriteChat) return
 
         const inputVal = inputValue.trim()
         if (!inputVal) return
@@ -98,6 +107,9 @@ function ChatInput() {
 
     return (
         <div className="relative">
+			{!canWriteChat && room?.chatMode === "HOST_ONLY" && (
+				<p className="mb-2 text-xs text-gray-400">Only host and admins can chat</p>
+			)}
             {showEmojiPicker && (
                 <div className="absolute bottom-14 left-0 z-50" ref={pickerRef} onMouseDown={(e) => e.preventDefault()}>
                     <Picker data={data} onEmojiSelect={handleEmojiSelect} />
@@ -111,9 +123,10 @@ function ChatInput() {
                 <button
                     type="button"
                     ref={emojiBtnRef}
-                    className="p-2 text-gray-400 hover:text-primary"
+                    className="p-2 text-gray-400 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setShowEmojiPicker((prev) => !prev)}
+                    disabled={!canWriteChat}
                 >
                     <LuSmile size={22} />
                 </button>
@@ -123,13 +136,15 @@ function ChatInput() {
                     ref={inputRef}
                     value={inputValue}
                     onChange={(e) => setInputValue(e.target.value)}
-                    className="w-full flex-grow bg-dark p-2 outline-none"
+                    className="w-full flex-grow bg-dark p-2 outline-none disabled:cursor-not-allowed disabled:opacity-50"
                     placeholder="Enter a message..."
+					disabled={!canWriteChat}
                 />
 
                 <button
                     className="flex items-center justify-center rounded-r-md bg-primary p-2 text-black"
                     type="submit"
+					disabled={!canWriteChat}
                 >
                     <LuSendHorizontal size={24} />
                 </button>

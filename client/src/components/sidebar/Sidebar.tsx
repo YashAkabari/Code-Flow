@@ -11,7 +11,7 @@ import { IoCodeSlash } from "react-icons/io5"
 import { MdOutlineDraw } from "react-icons/md"
 import cn from "classnames"
 import { Tooltip } from 'react-tooltip'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { tooltipStyles } from "./tooltipStyles"
 
 function Sidebar() {
@@ -20,13 +20,21 @@ function Sidebar() {
         isSidebarOpen,
         viewComponents,
         viewIcons,
+        setActiveView,
         setIsSidebarOpen,
     } = useViews()
     const { minHeightReached } = useResponsive()
-    const { activityState, setActivityState } = useAppContext()
+    const { activityState, setActivityState, currentUser } = useAppContext()
     const { socket } = useSocket()
     const { isMobile } = useWindowDimensions()
     const [showTooltip, setShowTooltip] = useState(true)
+
+    useEffect(() => {
+        const canSeeAdmin = currentUser.role === "ADMIN" || currentUser.role === "OWNER"
+        if (!canSeeAdmin && activeView === VIEWS.ADMIN) {
+            setActiveView(VIEWS.FILES)
+        }
+    }, [activeView, currentUser.role, setActiveView])
 
     const changeState = () => {
         setShowTooltip(false)
@@ -72,6 +80,14 @@ function Sidebar() {
                     viewName={VIEWS.CLIENTS}
                     icon={viewIcons[VIEWS.CLIENTS]}
                 />
+
+				{/* Admin tab should only show when server-provided role is ADMIN/OWNER */}
+				{(currentUser.role === "ADMIN" || currentUser.role === "OWNER") && (
+					<SidebarButton
+						viewName={VIEWS.ADMIN}
+						icon={viewIcons[VIEWS.ADMIN]}
+					/>
+				)}
                 <SidebarButton
                     viewName={VIEWS.SETTINGS}
                     icon={viewIcons[VIEWS.SETTINGS]}

@@ -4,6 +4,7 @@ enum USER_CONNECTION_STATUS {
 }
 
 interface User {
+	userId: string
 	username: string
 	roomId: string
 	status: USER_CONNECTION_STATUS

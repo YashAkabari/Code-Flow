@@ -8,6 +8,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { v4 as uuidv4 } from "uuid"
 import logoMark from "@/assets/logo-mark.svg"
 import { FiPlus } from "react-icons/fi"
+import { loadRoomAuth } from "@/utils/roomAuth"
 
 const ProfessionalFormComponent = () => {
     const location = useLocation()
@@ -52,6 +53,18 @@ const ProfessionalFormComponent = () => {
         if (!validateForm()) return
         toast.loading("Joining room...")
         setStatus(USER_STATUS.ATTEMPTING_JOIN)
+
+        // If we have a persisted token for this room, prefer token-based join.
+        const persisted = loadRoomAuth(currentUser.roomId)
+        if (persisted?.token) {
+            socket.emit(SocketEvent.JOIN_REQUEST, {
+                roomId: currentUser.roomId,
+                token: persisted.token,
+                username: currentUser.username,
+            })
+            return
+        }
+
         socket.emit(SocketEvent.JOIN_REQUEST, currentUser)
     }
 

@@ -4,12 +4,14 @@ import FilesView from "@/components/sidebar/sidebar-views/FilesView"
 import RunView from "@/components/sidebar/sidebar-views/RunView"
 import SettingsView from "@/components/sidebar/sidebar-views/SettingsView"
 import UsersView from "@/components/sidebar/sidebar-views/UsersView"
+import AdminView from "@/components/sidebar/sidebar-views/AdminView"
 import useWindowDimensions from "@/hooks/useWindowDimensions"
 import { VIEWS, ViewContext as ViewContextType } from "@/types/view"
 import { ReactNode, createContext, useContext, useState } from "react"
 import { IoSettingsOutline } from "react-icons/io5"
 import { LuFiles, LuSparkles } from "react-icons/lu"
 import { PiChats, PiPlay, PiUsers } from "react-icons/pi"
+import { MdAdminPanelSettings } from "react-icons/md"
 
 const ViewContext = createContext<ViewContextType | null>(null)
 
@@ -28,6 +30,7 @@ function ViewContextProvider({ children }: { children: ReactNode }) {
     const [viewComponents] = useState({
         [VIEWS.FILES]: <FilesView />,
         [VIEWS.CLIENTS]: <UsersView />,
+        [VIEWS.ADMIN]: <AdminView />,
         [VIEWS.SETTINGS]: <SettingsView />,
         [VIEWS.COPILOT]: <CopilotView />,
         [VIEWS.CHATS]: <ChatsView />,
@@ -36,6 +39,7 @@ function ViewContextProvider({ children }: { children: ReactNode }) {
     const [viewIcons] = useState({
         [VIEWS.FILES]: <LuFiles size={28} />,
         [VIEWS.CLIENTS]: <PiUsers size={30} />,
+        [VIEWS.ADMIN]: <MdAdminPanelSettings size={28} />,
         [VIEWS.SETTINGS]: <IoSettingsOutline size={28} />,
         [VIEWS.CHATS]: <PiChats size={30} />,
         [VIEWS.COPILOT]: <LuSparkles size={28} />,

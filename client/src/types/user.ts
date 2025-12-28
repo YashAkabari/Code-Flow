@@ -4,8 +4,10 @@ enum USER_CONNECTION_STATUS {
 }
 
 interface User {
+	userId?: string
     username: string
     roomId: string
+	role?: "OWNER" | "ADMIN" | "USER"
 }
 
 interface RemoteUser extends User {

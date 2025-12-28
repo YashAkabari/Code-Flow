@@ -7,6 +7,14 @@ enum SocketEvent {
 	JOIN_ACCEPTED = "join-accepted",
 	USER_JOINED = "user-joined",
 	USER_DISCONNECTED = "user-disconnected",
+	// Legacy (kept for compatibility)
+	ROLE_UPDATED = "role-updated",
+	USER_REMOVED = "user-removed",
+
+	// Required admin/room events (server source of truth)
+	ROOM_UPDATED = "ROOM_UPDATED",
+	USER_ROLE_CHANGED = "USER_ROLE_CHANGED",
+	ROOM_DELETED = "ROOM_DELETED",
 	SYNC_FILE_STRUCTURE = "sync-file-structure",
 	DIRECTORY_CREATED = "directory-created",
 	DIRECTORY_UPDATED = "directory-updated",

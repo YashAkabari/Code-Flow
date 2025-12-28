@@ -2,11 +2,21 @@ import { User } from "../types/user"
 
 let userSocketMap: User[] = []
 
+export function getSocketIdByUserId(roomId: string, userId: string): string | null {
+    const found = userSocketMap.find((u) => u.roomId === roomId && u.userId === userId)
+    return found?.socketId ?? null
+}
+
 export function getAllUsers(): User[] {
     return userSocketMap
 }
 
 export function addUser(user: User) {
+    // Ensure a single entry per (roomId, userId). This prevents duplicate roster entries
+    // when a client reconnects and the old socket did not cleanly disconnect.
+    userSocketMap = userSocketMap.filter(
+        (u) => !(u.roomId === user.roomId && u.userId === user.userId),
+    )
     userSocketMap.push(user)
 }
 

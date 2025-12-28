@@ -12,10 +12,13 @@ import {
     useContext,
     useEffect,
     useMemo,
+    useRef,
 } from "react"
 import { toast } from "react-hot-toast"
 import { Socket, io } from "socket.io-client"
 import { useAppContext } from "./AppContext"
+import { clearRoomAuth, loadRoomAuth, saveRoomAuth } from "@/utils/roomAuth"
+import type { ChatMode, RoomState } from "@/types/room"
 
 const SocketContext = createContext<SocketContextType | null>(null)
 
@@ -28,6 +31,7 @@ export const useSocket = (): SocketContextType => {
 }
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:3000"
+const SYNCING_TOAST_ID = "syncing-data"
 
 const SocketProvider = ({ children }: { children: ReactNode }) => {
     const {
@@ -35,9 +39,16 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         setUsers,
         setStatus,
         setCurrentUser,
+        currentUser,
+		setRoom,
         drawingData,
         setDrawingData,
     } = useAppContext()
+
+	const lastRoomStateRef = useRef<{ roomId: string | null; chatMode: ChatMode | null }>({
+		roomId: null,
+		chatMode: null,
+	})
     const socket: Socket = useMemo(
         () =>
             io(BACKEND_URL, {
@@ -66,25 +77,160 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
     }, [setStatus])
 
     const handleJoiningAccept = useCallback(
-        ({ user, users }: { user: User; users: RemoteUser[] }) => {
+        (payload: {
+            user: User
+            users: RemoteUser[]
+            token?: string
+        }) => {
+            const { user, users, token } = payload
             setCurrentUser(user)
             setUsers(users)
+
+            if (token && user?.roomId) {
+                saveRoomAuth({
+                    roomId: user.roomId,
+                    token,
+                    userId: user.userId,
+                    username: user.username,
+                    role: user.role,
+                })
+            }
             toast.dismiss()
             setStatus(USER_STATUS.JOINED)
 
             if (users.length > 1) {
-                toast.loading("Syncing data, please wait...")
+                toast.loading("Syncing data, please wait...", { id: SYNCING_TOAST_ID })
             }
         },
         [setCurrentUser, setStatus, setUsers],
     )
 
+    const handleRoomUpdated = useCallback(
+        (room: RoomState) => {
+            // Any server-authoritative room state arriving means we're synced enough to proceed
+            toast.dismiss(SYNCING_TOAST_ID)
+
+            // Notify everyone when chat permissions change (but don't fire on first hydration)
+            const prev = lastRoomStateRef.current
+            if (prev.roomId === room.roomId && prev.chatMode && room.chatMode && prev.chatMode !== room.chatMode) {
+                const label = room.chatMode === "HOST_ONLY" ? "Host & admins" : "Everyone"
+                toast.success(`Chat permissions changed: ${label}`)
+            }
+            lastRoomStateRef.current = { roomId: room.roomId, chatMode: room.chatMode ?? null }
+            setRoom(room)
+
+            // Sync roles into the existing presence users list
+            const roleMap = new Map(room.members.map((m) => [m.id, m.role]))
+            setUsers((prev) => prev.map((u) => (u.userId && roleMap.has(u.userId) ? { ...u, role: roleMap.get(u.userId) } : u)))
+
+            // Keep current user role + localStorage token claims in sync
+            const existing = loadRoomAuth(room.roomId)
+            const selfId = currentUser?.userId || existing?.userId
+            if (!selfId) return
+            const selfRole = roleMap.get(selfId)
+            if (!selfRole) return
+
+            // Notify the affected user if their role changed (promoted/demoted) without requiring a refresh
+            const previousRole = (existing?.role || currentUser?.role) as string | undefined
+            if (previousRole && previousRole !== selfRole) {
+                const msg =
+                    selfRole === "OWNER"
+                        ? "You are now the room owner"
+                        : selfRole === "ADMIN"
+                            ? "You were promoted to admin"
+                            : "You were demoted to user"
+                toast.dismiss(SYNCING_TOAST_ID)
+                toast(msg)
+            }
+
+            setCurrentUser((prevUser) => ({
+                ...prevUser,
+                roomId: room.roomId,
+                userId: selfId,
+                role: selfRole,
+            }))
+            if (existing?.token) {
+                saveRoomAuth({
+                    ...existing,
+                    roomId: room.roomId,
+                    userId: selfId,
+                    role: selfRole,
+                })
+            }
+        },
+        [currentUser?.role, currentUser?.userId, setCurrentUser, setRoom, setUsers],
+    )
+
+    const handleUserRemoved = useCallback(
+        (payload: { roomId: string; userId: string }) => {
+            const { roomId, userId } = payload
+            const removedUsername = users.find((u) => u.userId === userId)?.username
+
+            // update roster
+            setUsers((prev) => prev.filter((u) => u.userId !== userId))
+
+            // if it's me: clear auth, disconnect, and hard redirect to join
+			const existing = loadRoomAuth(roomId)
+			const isSelf =
+				(currentUser?.roomId === roomId && currentUser?.userId === userId) ||
+				(existing?.roomId === roomId && existing?.userId === userId)
+
+			if (isSelf) {
+                clearRoomAuth(roomId)
+                setRoom(null)
+                try {
+                    socket.disconnect()
+                } catch {
+                    // ignore
+                }
+                toast.dismiss()
+                toast.error("You were removed from the room")
+                window.location.replace("/")
+				return
+            }
+
+			if (removedUsername) {
+				toast.success(`${removedUsername} was removed from the room`)
+			}
+        },
+		[currentUser?.roomId, currentUser?.userId, setRoom, setUsers, socket, users],
+    )
+
+    const handleRoomDeleted = useCallback(
+        (payload: { roomId: string }) => {
+            const roomId = payload?.roomId
+            if (!roomId) return
+            const existing = loadRoomAuth(roomId)
+            if (existing) clearRoomAuth(roomId)
+            setRoom(null)
+            toast.dismiss()
+            toast.error("Room was deleted")
+            window.location.replace("/")
+        },
+        [setRoom],
+    )
+
     const handleUserLeft = useCallback(
         ({ user }: { user: User }) => {
             toast.success(`${user.username} left the room`)
-            setUsers(users.filter((u: User) => u.username !== user.username))
+            setUsers((prev) => {
+                const targetSocketId = (user as unknown as RemoteUser).socketId
+                const targetUserId = user.userId
+
+                return prev.filter((u) => {
+                    // Prefer exact identifiers when available
+                    if (targetSocketId && (u as unknown as RemoteUser).socketId) {
+                        return (u as unknown as RemoteUser).socketId !== targetSocketId
+                    }
+                    if (targetUserId && u.userId) {
+                        return u.userId !== targetUserId
+                    }
+                    // Fallback: username (should be unique per room)
+                    return u.username !== user.username
+                })
+            })
         },
-        [setUsers, users],
+        [setUsers],
     )
 
     const handleRequestDrawing = useCallback(
@@ -96,6 +242,7 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
 
     const handleDrawingSync = useCallback(
         ({ drawingData }: { drawingData: DrawingData }) => {
+            toast.dismiss(SYNCING_TOAST_ID)
             setDrawingData(drawingData)
         },
         [setDrawingData],
@@ -107,6 +254,9 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         socket.on(SocketEvent.USERNAME_EXISTS, handleUsernameExist)
         socket.on(SocketEvent.JOIN_ACCEPTED, handleJoiningAccept)
         socket.on(SocketEvent.USER_DISCONNECTED, handleUserLeft)
+        socket.on(SocketEvent.ROOM_UPDATED, handleRoomUpdated)
+        socket.on(SocketEvent.USER_REMOVED, handleUserRemoved)
+		socket.on(SocketEvent.ROOM_DELETED, handleRoomDeleted)
         socket.on(SocketEvent.REQUEST_DRAWING, handleRequestDrawing)
         socket.on(SocketEvent.SYNC_DRAWING, handleDrawingSync)
 
@@ -116,6 +266,9 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
             socket.off(SocketEvent.USERNAME_EXISTS)
             socket.off(SocketEvent.JOIN_ACCEPTED)
             socket.off(SocketEvent.USER_DISCONNECTED)
+            socket.off(SocketEvent.ROOM_UPDATED)
+            socket.off(SocketEvent.USER_REMOVED)
+			socket.off(SocketEvent.ROOM_DELETED)
             socket.off(SocketEvent.REQUEST_DRAWING)
             socket.off(SocketEvent.SYNC_DRAWING)
         }
@@ -123,6 +276,9 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         handleDrawingSync,
         handleError,
         handleJoiningAccept,
+        handleRoomDeleted,
+        handleRoomUpdated,
+        handleUserRemoved,
         handleRequestDrawing,
         handleUserLeft,
         handleUsernameExist,

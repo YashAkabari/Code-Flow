@@ -683,7 +683,20 @@ function FileContextProvider({ children }: { children: ReactNode }) {
                 socketId: user.socketId,
             })
 
-            setUsers((prev) => [...prev, user])
+            // De-dupe roster: match by userId when available, else fall back to socketId/username.
+            setUsers((prev) => {
+                const existingIndex = prev.findIndex((u) => {
+                    if (u.userId && user.userId) return u.userId === user.userId
+                    if (u.socketId && user.socketId) return u.socketId === user.socketId
+                    return u.username === user.username
+                })
+
+                if (existingIndex === -1) return [...prev, user]
+
+                const next = [...prev]
+                next[existingIndex] = { ...next[existingIndex], ...user }
+                return next
+            })
         },
         [activeFile, drawingData, fileStructure, openFiles, setUsers, socket],
     )

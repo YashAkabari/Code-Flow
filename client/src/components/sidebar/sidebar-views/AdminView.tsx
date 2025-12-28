@@ -1,0 +1,265 @@
+import { deleteRoom, demoteMember, promoteMember, removeMember, transferOwnership, updateChatMode } from "@/api/roomsApi"
+import { useAppContext } from "@/context/AppContext"
+import useResponsive from "@/hooks/useResponsive"
+import type { ChatMode, RoomRole } from "@/types/room"
+import { loadRoomAuth } from "@/utils/roomAuth"
+import { canDeleteRoom, canDemoteAdminToUser, canPromoteUserToAdmin, canRemoveUserFromRoom, canTransferOwnershipTo } from "@/utils/roomPermissions"
+import { useMemo, useState } from "react"
+import toast from "react-hot-toast"
+import Avatar from "react-avatar"
+import { FaUserPlus } from "react-icons/fa"
+import { MdDelete } from "react-icons/md"
+import { RiArrowDownSLine } from "react-icons/ri"
+import { PiCaretDownBold } from "react-icons/pi"
+
+function AdminView() {
+	const { viewHeight } = useResponsive()
+	const { currentUser, room } = useAppContext()
+	const [loading, setLoading] = useState(false)
+
+	const roomId = currentUser.roomId
+
+	// Read token from localStorage each render so it stays fresh
+	// (roomAuth can be written after join/role changes without changing roomId)
+	const token = roomId ? loadRoomAuth(roomId)?.token || null : null
+
+	// Per spec: room state is authored by the server and updates ONLY via ROOM_UPDATED socket events.
+	// (Hydration happens on join/reconnect; no local setRoom here.)
+
+	const actorRole = useMemo<RoomRole>(() => {
+		const selfId = currentUser.userId || (roomId ? loadRoomAuth(roomId)?.userId : undefined)
+		const member = room?.members.find((m) => m.id === selfId)
+		return (member?.role || currentUser.role || "USER") as RoomRole
+	}, [currentUser.role, currentUser.userId, room?.members, roomId])
+
+	const onChatModeChange = async (next: ChatMode) => {
+		if (!roomId || !token) return
+		setLoading(true)
+		try {
+			await updateChatMode(roomId, next, token)
+			toast.success("Chat mode updated")
+		} catch (err) {
+			toast.error((err as Error)?.message || "Update failed")
+		} finally {
+			setLoading(false)
+		}
+	}
+
+	const onPromote = async (targetUserId: string) => {
+		if (!roomId || !token) return
+		try {
+			await promoteMember(roomId, targetUserId, token)
+			toast.success("User promoted")
+		} catch (err) {
+			toast.error((err as Error)?.message || "Promote failed")
+		}
+	}
+
+	const onDemote = async (targetUserId: string) => {
+		if (!roomId || !token) return
+		try {
+			await demoteMember(roomId, targetUserId, token)
+			toast.success("User demoted")
+		} catch (err) {
+			toast.error((err as Error)?.message || "Demote failed")
+		}
+	}
+
+	const onRemove = async (targetUserId: string, username: string) => {
+		if (!roomId || !token) return
+		const ok = window.confirm(`Remove ${username} from this room?`)
+		if (!ok) return
+		try {
+			await removeMember(roomId, targetUserId, token)
+			toast.success("User removed")
+		} catch (err) {
+			toast.error((err as Error)?.message || "Remove failed")
+		}
+	}
+
+	const onTransferOwnership = async (targetUserId: string, username: string) => {
+		if (!roomId || !token) return
+		const ok = window.confirm(`Transfer ownership to ${username}?`)
+		if (!ok) return
+		try {
+			await transferOwnership(roomId, targetUserId, token)
+			toast.success("Ownership transferred")
+		} catch (err) {
+			toast.error((err as Error)?.message || "Transfer failed")
+		}
+	}
+
+	const onDeleteRoom = async () => {
+		if (!roomId || !token) return
+		const ok = window.confirm("Delete this room? This cannot be undone.")
+		if (!ok) return
+		try {
+			await deleteRoom(roomId, token)
+			toast.success("Room deleted")
+		} catch (err) {
+			toast.error((err as Error)?.message || "Delete failed")
+		}
+	}
+
+	const members = room?.members || []
+	const totalUsers = members.length
+	const adminsCount = members.filter((m) => m.role === "ADMIN" || m.role === "OWNER").length
+	const chatMode = room?.chatMode || "ALL"
+
+	return (
+		<div className="flex flex-col p-4" style={{ height: viewHeight }}>
+			<div className="flex items-start justify-between gap-3">
+				<div className="flex flex-col">
+					<div className="flex items-center gap-2">
+						<h1 className="text-lg font-semibold">Admin Panel</h1>
+					</div>
+					<p className="text-xs text-gray-400">Manage users and permissions</p>
+				</div>
+				<div className="flex items-center gap-2">
+					{canDeleteRoom(actorRole) && (
+						<button
+							className="h-9 rounded-md bg-danger px-3 text-xs font-semibold leading-none text-white outline-none transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+							onClick={() => void onDeleteRoom()}
+							disabled={loading || !roomId || !token}
+							title={!token ? "Join first to get a token" : "Delete room"}
+						>
+							Delete Room
+						</button>
+					)}
+				</div>
+			</div>
+
+			{!roomId || !token ? (
+				<p className="text-sm text-gray-400">Not authenticated for this room.</p>
+			) : !room ? (
+				<p className="text-sm text-gray-400">Room state is still loading…</p>
+			) : (
+				<div className="flex flex-col gap-3 overflow-auto pt-3">
+					<div className="grid grid-cols-2 gap-3">
+						<div className="rounded-lg border border-darkHover bg-dark p-3">
+							<p className="text-xs text-gray-400">Total Users</p>
+							<p className="pt-1 text-2xl font-semibold">{totalUsers}</p>
+						</div>
+						<div className="rounded-lg border border-darkHover bg-dark p-3">
+							<p className="text-xs text-gray-400">Admins</p>
+							<p className="pt-1 text-2xl font-semibold">{adminsCount}</p>
+						</div>
+					</div>
+
+					{(actorRole === "OWNER" || actorRole === "ADMIN") && (
+						<div className="rounded-lg border border-darkHover bg-dark p-3">
+							<p className="text-sm font-semibold">Chat permissions</p>
+							<div className="pt-3">
+								<div className="flex items-center justify-between gap-3">
+									<label className="text-xs text-gray-300">Who can chat</label>
+									<div className="relative">
+										<select
+											className="w-[200px] rounded-md border-none bg-darkHover px-3 py-2 pr-9 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
+											value={chatMode}
+											onChange={(e) => void onChatModeChange(e.target.value as ChatMode)}
+											disabled={loading}
+											aria-label="Chat permissions"
+										>
+											<option value="ALL">Everyone</option>
+											<option value="HOST_ONLY">Host & admins</option>
+										</select>
+										<PiCaretDownBold size={14} className="pointer-events-none absolute bottom-2.5 right-3 z-10 text-white" />
+									</div>
+								</div>
+							</div>
+						</div>
+					)}
+
+					<div className="pt-1">
+						<p className="text-sm font-semibold">Room Members ({members.length})</p>
+					</div>
+
+					{members.length === 0 && !loading ? (
+						<p className="text-sm text-gray-400">No members found.</p>
+					) : (
+						members.map((m) => {
+							const selfId = currentUser.userId || (roomId ? loadRoomAuth(roomId)?.userId : undefined)
+							const isSelf = !!selfId && m.id === selfId
+							const showPromote = !isSelf && canPromoteUserToAdmin(actorRole, m.role)
+							const showDemote = !isSelf && canDemoteAdminToUser(actorRole, m.role)
+							const showRemove = !isSelf && canRemoveUserFromRoom(actorRole, m.role)
+							const showTransfer = !isSelf && canTransferOwnershipTo(actorRole, m.role)
+
+							return (
+								<div
+									key={m.id}
+									className="flex items-center justify-between gap-3 rounded-lg border border-darkHover bg-dark p-3"
+								>
+									<div className="flex min-w-0 items-center gap-3">
+										<div className="relative">
+												<Avatar name={m.name} size="44" round={"12px"} />
+											<span
+												className={
+													"absolute right-0 top-0 h-3 w-3 rounded-full border border-darkHover " +
+														(m.online ? "bg-green-500" : "bg-danger")
+												}
+											/>
+										</div>
+
+										<div className="min-w-0">
+											<div className="flex items-center gap-2">
+													<p className="truncate text-sm font-semibold">{m.name}</p>
+												{isSelf && (
+													<span className="rounded-md bg-primary px-2 py-0.5 text-[10px] font-semibold text-black">You</span>
+												)}
+											</div>
+											<p className="text-xs text-gray-400">
+												{m.role === "OWNER" ? "Owner" : m.role === "ADMIN" ? "Admin" : "User"} • {m.online ? "online" : "offline"}
+											</p>
+										</div>
+									</div>
+
+									<div className="flex flex-shrink-0 items-center gap-2">
+											{showTransfer && (
+												<button
+													className="rounded-md bg-white px-3 py-2 text-xs text-black"
+													title="Transfer ownership"
+													onClick={() => void onTransferOwnership(m.id, m.name)}
+												>
+													Make Owner
+												</button>
+											)}
+										{showPromote && (
+											<button
+												className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-black"
+												title="Promote"
+													onClick={() => void onPromote(m.id)}
+											>
+												<FaUserPlus size={16} />
+											</button>
+										)}
+										{showDemote && (
+											<button
+												className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-black"
+												title="Demote"
+													onClick={() => void onDemote(m.id)}
+											>
+												<RiArrowDownSLine size={20} />
+											</button>
+										)}
+										{showRemove && (
+											<button
+												className="flex h-9 w-9 items-center justify-center rounded-md bg-danger text-black"
+												title="Remove"
+													onClick={() => void onRemove(m.id, m.name)}
+											>
+												<MdDelete size={18} />
+											</button>
+										)}
+									</div>
+								</div>
+							)
+						})
+					)}
+				</div>
+			)}
+		</div>
+	)
+}
+
+export default AdminView

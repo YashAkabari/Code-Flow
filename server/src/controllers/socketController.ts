@@ -17,6 +17,7 @@ export function initSocket(io: Server) {
             }
 
             const user: User = {
+                userId: socket.id,
                 username,
                 roomId,
                 status: USER_CONNECTION_STATUS.ONLINE,
