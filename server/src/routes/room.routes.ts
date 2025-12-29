@@ -9,10 +9,12 @@ import { getUserRoomRole } from "../rbac/resolveRole"
 import { RoomRole } from "../types/rbac"
 import { canDemoteUser, canPromoteUser, canRemoveUser, canTransferOwnership, canDeleteRoom } from "../rbac/permissions"
 import { canChangeChatMode, isChatMode, type ChatMode } from "../rbac/chatPermissions"
+import { canManageFileMode, isFileMode, type FileMode } from "../rbac/fileWritePermissions"
 import type { Server as SocketIoServer } from "socket.io"
 import { SocketEvent } from "../types/socket"
 import * as userModel from "../models/userModel"
 import { buildRoomState } from "../services/roomState"
+import { setRoomFileMode } from "../services/roomFilePolicyCache"
 
 const router = Router()
 
@@ -24,6 +26,8 @@ const getIo = (req: AuthedRequest): SocketIoServer => {
 
 const emitRoomUpdated = async (io: SocketIoServer, roomId: string) => {
 	const room = await buildRoomState(roomId)
+	// Keep in-memory connected user roles in sync for server-side enforcement.
+	userModel.setRoomRoles(roomId, new Map(room.members.map((m) => [m.id, m.role])))
 	io.to(roomId).emit(SocketEvent.ROOM_UPDATED, room)
 	return room
 }
@@ -41,6 +45,26 @@ router.patch("/rooms/:roomId/chat-mode", requireJwtAuth, async (req: AuthedReque
 	if (!canChangeChatMode(actorRole)) return res.status(403).json({ error: "forbidden" })
 
 	await Room.updateOne({ roomId }, { $set: { chatMode: chatMode as ChatMode } }, { upsert: true })
+
+	const io = getIo(req)
+	const room = await emitRoomUpdated(io, roomId)
+	return res.json(room)
+})
+
+router.patch("/rooms/:roomId/file-mode", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+	const fileMode = (req.body as { fileMode?: unknown } | null)?.fileMode
+
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+	if (!isFileMode(fileMode)) return res.status(400).json({ error: "invalid_file_mode" })
+
+	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+	if (!canManageFileMode(actorRole)) return res.status(403).json({ error: "forbidden" })
+
+	await Room.updateOne({ roomId }, { $set: { fileMode: fileMode as FileMode } }, { upsert: true })
+	setRoomFileMode(roomId, fileMode as FileMode)
 
 	const io = getIo(req)
 	const room = await emitRoomUpdated(io, roomId)

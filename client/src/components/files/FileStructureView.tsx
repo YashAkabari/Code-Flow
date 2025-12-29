@@ -20,13 +20,19 @@ import {
 } from "react-icons/ri"
 import RenameView from "./RenameView"
 import useResponsive from "@/hooks/useResponsive"
+import { canWriteFile } from "@/utils/fileWritePermissions"
 
 function FileStructureView() {
+    const { room, currentUser } = useAppContext()
     const { fileStructure, createFile, createDirectory, collapseDirectories } =
         useFileSystem()
     const explorerRef = useRef<HTMLDivElement | null>(null)
     const [selectedDirId, setSelectedDirId] = useState<Id | null>(null)
     const { minHeightReached } = useResponsive()
+
+    const fileMode = room?.fileMode || "ALL"
+    const canWrite = canWriteFile((currentUser.role || "USER") as "OWNER" | "ADMIN" | "USER", fileMode)
+    const showHelperText = fileMode === "HOST_ONLY" && !canWrite
 
     const handleClickOutside = (e: MouseEvent) => {
         if (
@@ -38,6 +44,7 @@ function FileStructureView() {
     }
 
     const handleCreateFile = () => {
+		if (!canWrite) return
         const fileName = prompt("Enter file name")
         if (fileName) {
             const parentDirId: Id = selectedDirId || fileStructure.id
@@ -46,6 +53,7 @@ function FileStructureView() {
     }
 
     const handleCreateDirectory = () => {
+		if (!canWrite) return
         const dirName = prompt("Enter directory name")
         if (dirName) {
             const parentDirId: Id = selectedDirId || fileStructure.id
@@ -59,18 +67,23 @@ function FileStructureView() {
         <div onClick={handleClickOutside} className="flex flex-grow flex-col">
             <div className="view-title flex justify-between">
                 <h2>Files</h2>
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
+                    {showHelperText && (
+						<span className="hidden text-xs text-gray-400 md:inline">Only host and admins can modify files</span>
+					)}
                     <button
-                        className="rounded-md px-1 hover:bg-darkHover"
+                        className="rounded-md px-1 hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
                         onClick={handleCreateFile}
                         title="Create File"
+					disabled={!canWrite}
                     >
                         <RiFileAddLine size={20} />
                     </button>
                     <button
-                        className="rounded-md px-1 hover:bg-darkHover"
+                        className="rounded-md px-1 hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
                         onClick={handleCreateDirectory}
                         title="Create Directory"
+					disabled={!canWrite}
                     >
                         <RiFolderAddLine size={20} />
                     </button>

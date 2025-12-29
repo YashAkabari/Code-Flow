@@ -4,6 +4,7 @@ const RoomSchema = new Schema(
 	{
 		roomId: { type: String, required: true, unique: true, index: true },
 		chatMode: { type: String, enum: ["ALL", "HOST_ONLY"], default: "ALL" },
+		fileMode: { type: String, enum: ["ALL", "HOST_ONLY"], default: "ALL" },
 	},
 	{ timestamps: true },
 )

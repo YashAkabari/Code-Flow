@@ -1,8 +1,10 @@
-import  { useState } from "react"
+import { useMemo, useState } from "react"
 import FileStructureView from "@/components/files/FileStructureView"
+import { useAppContext } from "@/context/AppContext"
 import { useFileSystem } from "@/context/FileContext"
 import useResponsive from "@/hooks/useResponsive"
 import { FileSystemItem } from "@/types/file"
+import { canWriteFile } from "@/utils/fileWritePermissions"
 import cn from "classnames"
 import { BiArchiveIn } from "react-icons/bi"
 import { TbFileUpload } from "react-icons/tb"
@@ -11,9 +13,15 @@ import { toast } from "react-hot-toast"
 
 function FilesView() {
     const { downloadFilesAndFolders, updateDirectory } = useFileSystem()
+    const { room, currentUser } = useAppContext()
     const { viewHeight } = useResponsive()
     const { minHeightReached } = useResponsive()
     const [isLoading, setIsLoading] = useState(false)
+
+    const canWrite = useMemo(() => {
+        if (!room?.fileMode) return true
+        return canWriteFile((currentUser.role || "USER") as "OWNER" | "ADMIN" | "USER", room.fileMode)
+    }, [currentUser.role, room?.fileMode])
 
     const handleOpenDirectory = async () => {
         try {
@@ -188,7 +196,8 @@ function FilesView() {
                 <button
                     className="mt-2 flex w-full justify-start rounded-md p-2 transition-all hover:bg-darkHover"
                     onClick={handleOpenDirectory}
-                    disabled={isLoading}
+                    disabled={isLoading || !canWrite}
+                    title={!canWrite ? "Only host and admins can modify files" : "Open File/Folder"}
                 >
                     <TbFileUpload className="mr-2" size={24} />
                     {isLoading ? "Loading..." : "Open File/Folder"}

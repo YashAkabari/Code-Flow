@@ -19,26 +19,36 @@ import { EditorView } from "@codemirror/view"
 import { useEffect, useMemo, useState, useRef, useCallback } from "react"
 import toast from "react-hot-toast"
 import { collaborativeHighlighting, updateRemoteUsers } from "./collaborativeHighlighting"
+import { canWriteFile } from "@/utils/fileWritePermissions"
 
 function Editor() {
-    const { users, currentUser } = useAppContext()
+    const { users, currentUser, room } = useAppContext()
     const { activeFile, setActiveFile } = useFileSystem()
     const { theme, language, fontSize } = useSettings()
     const { socket } = useSocket()
     const { viewHeight } = useResponsive()
     const [timeOut, setTimeOut] = useState(setTimeout(() => {}, 0))
-    const filteredUsers = useMemo(
-        () => users.filter((u) => u.username !== currentUser.username),
-        [users, currentUser],
-    )
+    const filteredUsers = useMemo(() => {
+        const others = users.filter((u) => u.username !== currentUser.username)
+        if (room?.fileMode === "HOST_ONLY") {
+            return others.filter((u) => canWriteFile((u.role || "USER") as any, room.fileMode))
+        }
+        return others
+    }, [users, currentUser.username, room?.fileMode])
     const [extensions, setExtensions] = useState<Extension[]>([])
     const editorRef = useRef<any>(null)
     const [lastCursorPosition, setLastCursorPosition] = useState<number>(0)
     const [lastSelection, setLastSelection] = useState<{start?: number, end?: number}>({})
     const cursorMoveTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
+    const canEdit = useMemo(() => {
+        if (!room?.fileMode) return true
+        return canWriteFile((currentUser.role || "USER") as "OWNER" | "ADMIN" | "USER", room.fileMode)
+    }, [currentUser.role, room?.fileMode])
+
     const onCodeChange = (code: string, view: ViewUpdate) => {
         if (!activeFile) return
+		if (!canEdit) return
 
         const file: FileSystemItem = { ...activeFile, content: code }
         setActiveFile(file)
@@ -70,6 +80,7 @@ function Editor() {
 
     // Handle cursor/selection changes without typing
     const handleSelectionChange = useCallback((view: ViewUpdate) => {
+        if (!canEdit) return
         if (!view.selectionSet) return
 
         const selection = view.state?.selection?.main
@@ -99,7 +110,7 @@ function Editor() {
                 })
             }, 100) // 100ms debounce
         }
-    }, [lastCursorPosition, lastSelection, socket])
+    }, [canEdit, lastCursorPosition, lastSelection, socket])
 
     // Listen wheel event to zoom in/out and prevent page reload
     usePageEvents()
@@ -110,6 +121,7 @@ function Editor() {
             hyperLink,
             collaborativeHighlighting(),
             EditorView.updateListener.of(handleSelectionChange),
+            EditorView.editable.of(canEdit),
             scrollPastEnd(),
         ]
         const langExt = loadLanguage(language.toLowerCase() as LanguageName)
@@ -125,7 +137,7 @@ function Editor() {
         }
 
         setExtensions(extensions)
-    }, [filteredUsers, language, handleSelectionChange])
+    }, [language, handleSelectionChange, canEdit])
 
     // Update remote users when filteredUsers changes
     useEffect(() => {

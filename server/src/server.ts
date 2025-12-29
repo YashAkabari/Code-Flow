@@ -20,6 +20,8 @@ import { buildRoomState } from "./services/roomState"
 import { canSendMessage } from "./rbac/chatPermissions"
 import { getUserRoomRole } from "./rbac/resolveRole"
 import { canDeleteMessage } from "./rbac/messagePermissions"
+import { canWriteFile } from "./rbac/fileWritePermissions"
+import { getRoomFileMode } from "./services/roomFilePolicyCache"
 
 dotenv.config()
 
@@ -135,6 +137,7 @@ io.on("connection", (socket) => {
 					userId: dbUserId,
 					username: resolvedUsername,
 					roomId,
+					role,
 					status: USER_CONNECTION_STATUS.ONLINE,
 					cursorPosition: 0,
 					typing: false,
@@ -211,71 +214,115 @@ io.on("connection", (socket) => {
 	socket.on(
 		SocketEvent.DIRECTORY_CREATED,
 		({ parentDirId, newDirectory }) => {
-			const roomId = userModel.getRoomId(socket.id)
-			if (!roomId) return
-			socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_CREATED, {
-				parentDirId,
-				newDirectory,
-			})
+			;(async () => {
+				const user = userModel.getUserBySocketId(socket.id)
+				if (!user) return
+				const roomId = user.roomId
+				const fileMode = await getRoomFileMode(roomId)
+				const role = user.role ?? RoomRole.USER
+				if (!canWriteFile(role, fileMode)) return
+				socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_CREATED, {
+					parentDirId,
+					newDirectory,
+				})
+			})()
 		}
 	)
 
 	socket.on(SocketEvent.DIRECTORY_UPDATED, ({ dirId, children }) => {
-		const roomId = userModel.getRoomId(socket.id)
-		if (!roomId) return
-		socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_UPDATED, {
-			dirId,
-			children,
-		})
+		;(async () => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = user.role ?? RoomRole.USER
+			if (!canWriteFile(role, fileMode)) return
+			socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_UPDATED, {
+				dirId,
+				children,
+			})
+		})()
 	})
 
 	socket.on(SocketEvent.DIRECTORY_RENAMED, ({ dirId, newName }) => {
-		const roomId = userModel.getRoomId(socket.id)
-		if (!roomId) return
-		socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_RENAMED, {
-			dirId,
-			newName,
-		})
+		;(async () => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = user.role ?? RoomRole.USER
+			if (!canWriteFile(role, fileMode)) return
+			socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_RENAMED, {
+				dirId,
+				newName,
+			})
+		})()
 	})
 
 	socket.on(SocketEvent.DIRECTORY_DELETED, ({ dirId }) => {
-		const roomId = userModel.getRoomId(socket.id)
-		if (!roomId) return
-		socket.broadcast
-			.to(roomId)
-			.emit(SocketEvent.DIRECTORY_DELETED, { dirId })
+		;(async () => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = user.role ?? RoomRole.USER
+			if (!canWriteFile(role, fileMode)) return
+			socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_DELETED, { dirId })
+		})()
 	})
 
 	socket.on(SocketEvent.FILE_CREATED, ({ parentDirId, newFile }) => {
-		const roomId = userModel.getRoomId(socket.id)
-		if (!roomId) return
-		socket.broadcast
-			.to(roomId)
-			.emit(SocketEvent.FILE_CREATED, { parentDirId, newFile })
+		;(async () => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = user.role ?? RoomRole.USER
+			if (!canWriteFile(role, fileMode)) return
+			socket.broadcast.to(roomId).emit(SocketEvent.FILE_CREATED, { parentDirId, newFile })
+		})()
 	})
 
 	socket.on(SocketEvent.FILE_UPDATED, ({ fileId, newContent }) => {
-		const roomId = userModel.getRoomId(socket.id)
-		if (!roomId) return
-		socket.broadcast.to(roomId).emit(SocketEvent.FILE_UPDATED, {
-			fileId,
-			newContent,
-		})
+		;(async () => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = user.role ?? RoomRole.USER
+			if (!canWriteFile(role, fileMode)) return
+			socket.broadcast.to(roomId).emit(SocketEvent.FILE_UPDATED, {
+				fileId,
+				newContent,
+			})
+		})()
 	})
 
 	socket.on(SocketEvent.FILE_RENAMED, ({ fileId, newName }) => {
-		const roomId = userModel.getRoomId(socket.id)
-		if (!roomId) return
-		socket.broadcast.to(roomId).emit(SocketEvent.FILE_RENAMED, {
-			fileId,
-			newName,
-		})
+		;(async () => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = user.role ?? RoomRole.USER
+			if (!canWriteFile(role, fileMode)) return
+			socket.broadcast.to(roomId).emit(SocketEvent.FILE_RENAMED, {
+				fileId,
+				newName,
+			})
+		})()
 	})
 
 	socket.on(SocketEvent.FILE_DELETED, ({ fileId }) => {
-		const roomId = userModel.getRoomId(socket.id)
-		if (!roomId) return
-		socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId })
+		;(async () => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = user.role ?? RoomRole.USER
+			if (!canWriteFile(role, fileMode)) return
+			socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId })
+		})()
 	})
 
 	// Handle user status
@@ -409,37 +456,61 @@ io.on("connection", (socket) => {
 
 	// Handle cursor position and selection
 	socket.on(SocketEvent.TYPING_START, ({ cursorPosition, selectionStart, selectionEnd }) => {
-		userModel.updateUser(socket.id, {
-			typing: true,
-			cursorPosition,
-			selectionStart,
-			selectionEnd,
-		})
-		const user = userModel.getUserBySocketId(socket.id)
-		if (!user) return
-		const roomId = user.roomId
-		socket.broadcast.to(roomId).emit(SocketEvent.TYPING_START, { user })
+		;(async () => {
+			const existing = userModel.getUserBySocketId(socket.id)
+			if (!existing?.roomId) return
+			const roomId = existing.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = (existing.role ?? RoomRole.USER) as RoomRole
+			if (!canWriteFile(role, fileMode)) return
+
+			userModel.updateUser(socket.id, {
+				typing: true,
+				cursorPosition,
+				selectionStart,
+				selectionEnd,
+			})
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			socket.broadcast.to(roomId).emit(SocketEvent.TYPING_START, { user })
+		})()
 	})
 
 	socket.on(SocketEvent.TYPING_PAUSE, () => {
-		userModel.updateUser(socket.id, { typing: false })
-		const user = userModel.getUserBySocketId(socket.id)
-		if (!user) return
-		const roomId = user.roomId
-		socket.broadcast.to(roomId).emit(SocketEvent.TYPING_PAUSE, { user })
+		;(async () => {
+			const existing = userModel.getUserBySocketId(socket.id)
+			if (!existing?.roomId) return
+			const roomId = existing.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = (existing.role ?? RoomRole.USER) as RoomRole
+			if (!canWriteFile(role, fileMode)) return
+
+			userModel.updateUser(socket.id, { typing: false })
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			socket.broadcast.to(roomId).emit(SocketEvent.TYPING_PAUSE, { user })
+		})()
 	})
 
 	// Handle cursor movement without typing
 	socket.on(SocketEvent.CURSOR_MOVE, ({ cursorPosition, selectionStart, selectionEnd }) => {
-		userModel.updateUser(socket.id, {
-			cursorPosition,
-			selectionStart,
-			selectionEnd,
-		})
-		const user = userModel.getUserBySocketId(socket.id)
-		if (!user) return
-		const roomId = user.roomId
-		socket.broadcast.to(roomId).emit(SocketEvent.CURSOR_MOVE, { user })
+		;(async () => {
+			const existing = userModel.getUserBySocketId(socket.id)
+			if (!existing?.roomId) return
+			const roomId = existing.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = (existing.role ?? RoomRole.USER) as RoomRole
+			if (!canWriteFile(role, fileMode)) return
+
+			userModel.updateUser(socket.id, {
+				cursorPosition,
+				selectionStart,
+				selectionEnd,
+			})
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			socket.broadcast.to(roomId).emit(SocketEvent.CURSOR_MOVE, { user })
+		})()
 	})
 
 	socket.on(SocketEvent.REQUEST_DRAWING, () => {

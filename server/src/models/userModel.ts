@@ -1,4 +1,5 @@
 import { User } from "../types/user"
+import type { RoomRole } from "../types/rbac"
 
 let userSocketMap: User[] = []
 
@@ -45,4 +46,12 @@ export function updateUser(socketId: string, patch: Partial<User>) {
         }
         return user
     })
+}
+
+export function setRoomRoles(roomId: string, rolesByUserId: Map<string, RoomRole>) {
+	userSocketMap = userSocketMap.map((u) => {
+		if (u.roomId !== roomId) return u
+		const role = rolesByUserId.get(u.userId)
+		return role ? { ...u, role } : u
+	})
 }

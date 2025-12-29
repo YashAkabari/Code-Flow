@@ -4,6 +4,8 @@ export type RoomRole = "OWNER" | "ADMIN" | "USER"
 
 export type ChatMode = "ALL" | "HOST_ONLY"
 
+export type FileMode = "ALL" | "HOST_ONLY"
+
 export type RoomMemberDto = {
 	userId: string
 	username: string
@@ -15,6 +17,7 @@ export type RoomMemberDto = {
 export type RoomState = {
 	roomId: string
 	chatMode: ChatMode
+	fileMode: FileMode
 	ownerId: string
 	members: Array<{ id: string; name: string; role: RoomRole; online?: boolean }>
 }
@@ -27,6 +30,19 @@ export const updateChatMode = async (roomId: string, chatMode: ChatMode, token: 
 			...authHeaders(token),
 		},
 		body: JSON.stringify({ chatMode }),
+	})
+	if (!res.ok) throw new Error(await readError(res))
+	return (await res.json()) as RoomState
+}
+
+export const updateFileMode = async (roomId: string, fileMode: FileMode, token: string): Promise<RoomState> => {
+	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/file-mode`, {
+		method: "PATCH",
+		headers: {
+			"Content-Type": "application/json",
+			...authHeaders(token),
+		},
+		body: JSON.stringify({ fileMode }),
 	})
 	if (!res.ok) throw new Error(await readError(res))
 	return (await res.json()) as RoomState

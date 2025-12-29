@@ -4,6 +4,7 @@ import RoomMember from "../models/RoomMember"
 import { RoomRole } from "../types/rbac"
 import * as userModel from "../models/userModel"
 import type { ChatMode } from "../rbac/chatPermissions"
+import type { FileMode } from "../rbac/fileWritePermissions"
 
 export type RoomMemberState = {
 	// Required contract keys
@@ -17,6 +18,7 @@ export type RoomMemberState = {
 export type RoomState = {
 	roomId: string
 	chatMode: ChatMode
+	fileMode: FileMode
 	ownerId: string
 	members: RoomMemberState[]
 }
@@ -28,6 +30,7 @@ const toUserDto = (doc: unknown): { _id: mongoose.Types.ObjectId; username: stri
 export const buildRoomState = async (roomId: string): Promise<RoomState> => {
 	const roomDoc = await Room.findOne({ roomId }).lean()
 	const chatMode = ((roomDoc as unknown as { chatMode?: ChatMode } | null)?.chatMode ?? "ALL") as ChatMode
+	const fileMode = ((roomDoc as unknown as { fileMode?: FileMode } | null)?.fileMode ?? "ALL") as FileMode
 
 	const members = await RoomMember.find({ roomId }).populate("userId").lean()
 
@@ -51,6 +54,7 @@ export const buildRoomState = async (roomId: string): Promise<RoomState> => {
 	return {
 		roomId,
 		chatMode,
+		fileMode,
 		ownerId,
 		members: memberStates,
 	}

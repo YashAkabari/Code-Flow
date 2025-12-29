@@ -1,7 +1,7 @@
-import { deleteRoom, demoteMember, promoteMember, removeMember, transferOwnership, updateChatMode } from "@/api/roomsApi"
+import { deleteRoom, demoteMember, promoteMember, removeMember, transferOwnership, updateChatMode, updateFileMode } from "@/api/roomsApi"
 import { useAppContext } from "@/context/AppContext"
 import useResponsive from "@/hooks/useResponsive"
-import type { ChatMode, RoomRole } from "@/types/room"
+import type { ChatMode, FileMode, RoomRole } from "@/types/room"
 import { loadRoomAuth } from "@/utils/roomAuth"
 import { canDeleteRoom, canDemoteAdminToUser, canPromoteUserToAdmin, canRemoveUserFromRoom, canTransferOwnershipTo } from "@/utils/roomPermissions"
 import { useMemo, useState } from "react"
@@ -38,6 +38,19 @@ function AdminView() {
 		try {
 			await updateChatMode(roomId, next, token)
 			toast.success("Chat mode updated")
+		} catch (err) {
+			toast.error((err as Error)?.message || "Update failed")
+		} finally {
+			setLoading(false)
+		}
+	}
+
+	const onFileModeChange = async (next: FileMode) => {
+		if (!roomId || !token) return
+		setLoading(true)
+		try {
+			await updateFileMode(roomId, next, token)
+			toast.success("File mode updated")
 		} catch (err) {
 			toast.error((err as Error)?.message || "Update failed")
 		} finally {
@@ -105,6 +118,7 @@ function AdminView() {
 	const totalUsers = members.length
 	const adminsCount = members.filter((m) => m.role === "ADMIN" || m.role === "OWNER").length
 	const chatMode = room?.chatMode || "ALL"
+	const fileMode = (room as unknown as { fileMode?: FileMode } | null)?.fileMode || "ALL"
 
 	return (
 		<div className="flex flex-col p-4" style={{ height: viewHeight }}>
@@ -159,6 +173,30 @@ function AdminView() {
 											onChange={(e) => void onChatModeChange(e.target.value as ChatMode)}
 											disabled={loading}
 											aria-label="Chat permissions"
+										>
+											<option value="ALL">Everyone</option>
+											<option value="HOST_ONLY">Host & admins</option>
+										</select>
+										<PiCaretDownBold size={14} className="pointer-events-none absolute bottom-2.5 right-3 z-10 text-white" />
+									</div>
+								</div>
+							</div>
+						</div>
+					)}
+
+					{(actorRole === "OWNER" || actorRole === "ADMIN") && (
+						<div className="rounded-lg border border-darkHover bg-dark p-3">
+							<p className="text-sm font-semibold">File permissions</p>
+							<div className="pt-3">
+								<div className="flex items-center justify-between gap-3">
+									<label className="text-xs text-gray-300">Who can modify files</label>
+									<div className="relative">
+										<select
+											className="w-[200px] rounded-md border-none bg-darkHover px-3 py-2 pr-9 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
+											value={fileMode}
+											onChange={(e) => void onFileModeChange(e.target.value as FileMode)}
+											disabled={loading}
+											aria-label="File permissions"
 										>
 											<option value="ALL">Everyone</option>
 											<option value="HOST_ONLY">Host & admins</option>
