@@ -19,7 +19,8 @@ import { EditorView } from "@codemirror/view"
 import { useEffect, useMemo, useState, useRef, useCallback } from "react"
 import toast from "react-hot-toast"
 import { collaborativeHighlighting, updateRemoteUsers } from "./collaborativeHighlighting"
-import { canWriteFile } from "@/utils/fileWritePermissions"
+import { canUserWriteFilesEffective } from "@/utils/manualPermissions"
+import { loadRoomAuth } from "@/utils/roomAuth"
 
 function Editor() {
     const { users, currentUser, room } = useAppContext()
@@ -30,11 +31,14 @@ function Editor() {
     const [timeOut, setTimeOut] = useState(setTimeout(() => {}, 0))
     const filteredUsers = useMemo(() => {
         const others = users.filter((u) => u.username !== currentUser.username)
-        if (room?.fileMode === "HOST_ONLY") {
-            return others.filter((u) => canWriteFile((u.role || "USER") as any, room.fileMode))
-        }
-        return others
-    }, [users, currentUser.username, room?.fileMode])
+        if (!room?.fileMode) return others
+        const membersById = new Map((room?.members || []).map((m) => [m.id, m]))
+        return others.filter((u) => {
+            const member = membersById.get((u as any).userId)
+            const role = ((member?.role || (u as any).role || "USER") as any)
+            return canUserWriteFilesEffective(room as any, member as any, role)
+        })
+    }, [users, currentUser.username, room?.fileMode, room?.members])
     const [extensions, setExtensions] = useState<Extension[]>([])
     const editorRef = useRef<any>(null)
     const [lastCursorPosition, setLastCursorPosition] = useState<number>(0)
@@ -43,8 +47,11 @@ function Editor() {
 
     const canEdit = useMemo(() => {
         if (!room?.fileMode) return true
-        return canWriteFile((currentUser.role || "USER") as "OWNER" | "ADMIN" | "USER", room.fileMode)
-    }, [currentUser.role, room?.fileMode])
+        const selfId = currentUser.userId || (currentUser.roomId ? loadRoomAuth(currentUser.roomId)?.userId : undefined)
+        const selfMember = room?.members.find((m) => m.id === selfId)
+        const myRole = (selfMember?.role || currentUser.role || "USER") as any
+        return canUserWriteFilesEffective(room as any, selfMember as any, myRole)
+    }, [currentUser.role, currentUser.roomId, currentUser.userId, room?.fileMode, room?.members])
 
     const onCodeChange = (code: string, view: ViewUpdate) => {
         if (!activeFile) return

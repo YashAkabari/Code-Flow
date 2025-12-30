@@ -7,9 +7,10 @@ import User from "../models/User"
 import { requireJwtAuth, type AuthedRequest } from "../auth/middleware"
 import { getUserRoomRole } from "../rbac/resolveRole"
 import { RoomRole } from "../types/rbac"
-import { canDemoteUser, canPromoteUser, canRemoveUser, canTransferOwnership, canDeleteRoom } from "../rbac/permissions"
+import { canDemoteUser, canPromoteUser, canRemoveUser, canTransferOwnership, canDeleteRoom, canManageMemberPermissions } from "../rbac/permissions"
 import { canChangeChatMode, isChatMode, type ChatMode } from "../rbac/chatPermissions"
 import { canManageFileMode, isFileMode, type FileMode } from "../rbac/fileWritePermissions"
+import { isManualPermission, type ManualPermission } from "../rbac/manualPermissions"
 import type { Server as SocketIoServer } from "socket.io"
 import { SocketEvent } from "../types/socket"
 import * as userModel from "../models/userModel"
@@ -232,6 +233,48 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 	currentOwner.role = RoomRole.ADMIN
 	targetMember.role = RoomRole.OWNER
 	await Promise.all([currentOwner.save(), targetMember.save()])
+
+	const io = getIo(req)
+	const room = await emitRoomUpdated(io, roomId)
+	return res.json(room)
+})
+
+router.patch("/rooms/:roomId/members/:userId/permissions", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId, userId } = req.params
+	const body = (req.body as { chatPermission?: unknown; filePermission?: unknown } | null) ?? null
+	const chatPermission = body?.chatPermission
+	const filePermission = body?.filePermission
+
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+	if (!userId) return res.status(400).json({ error: "target_required" })
+	if (req.auth.sub === userId) return res.status(403).json({ error: "cannot_edit_self" })
+
+	if (chatPermission !== undefined && !isManualPermission(chatPermission)) {
+		return res.status(400).json({ error: "invalid_chat_permission" })
+	}
+	if (filePermission !== undefined && !isManualPermission(filePermission)) {
+		return res.status(400).json({ error: "invalid_file_permission" })
+	}
+	if (chatPermission === undefined && filePermission === undefined) {
+		return res.status(400).json({ error: "no_changes" })
+	}
+
+	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+
+	const targetMember = await RoomMember.findOne({ roomId, userId })
+	if (!targetMember) return res.status(404).json({ error: "target_not_found" })
+	const targetRole = (targetMember.role as RoomRole) ?? RoomRole.USER
+	if (!canManageMemberPermissions(actorRole, targetRole)) return res.status(403).json({ error: "forbidden" })
+
+	if (chatPermission !== undefined) {
+		targetMember.chatPermission = chatPermission as ManualPermission
+	}
+	if (filePermission !== undefined) {
+		targetMember.filePermission = filePermission as ManualPermission
+	}
+	await targetMember.save()
 
 	const io = getIo(req)
 	const room = await emitRoomUpdated(io, roomId)

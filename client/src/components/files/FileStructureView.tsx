@@ -20,7 +20,8 @@ import {
 } from "react-icons/ri"
 import RenameView from "./RenameView"
 import useResponsive from "@/hooks/useResponsive"
-import { canWriteFile } from "@/utils/fileWritePermissions"
+import { canUserWriteFilesEffective } from "@/utils/manualPermissions"
+import { loadRoomAuth } from "@/utils/roomAuth"
 
 function FileStructureView() {
     const { room, currentUser } = useAppContext()
@@ -31,7 +32,10 @@ function FileStructureView() {
     const { minHeightReached } = useResponsive()
 
     const fileMode = room?.fileMode || "ALL"
-    const canWrite = canWriteFile((currentUser.role || "USER") as "OWNER" | "ADMIN" | "USER", fileMode)
+    const selfId = currentUser.userId || (currentUser.roomId ? loadRoomAuth(currentUser.roomId)?.userId : undefined)
+    const selfMember = room?.members.find((m) => m.id === selfId)
+    const myRole = (selfMember?.role || currentUser.role || "USER") as any
+    const canWrite = canUserWriteFilesEffective(room as any, selfMember as any, myRole)
     const showHelperText = fileMode === "HOST_ONLY" && !canWrite
 
     const handleClickOutside = (e: MouseEvent) => {

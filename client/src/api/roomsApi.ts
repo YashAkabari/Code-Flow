@@ -6,6 +6,8 @@ export type ChatMode = "ALL" | "HOST_ONLY"
 
 export type FileMode = "ALL" | "HOST_ONLY"
 
+export type ManualPermission = "ALLOW" | "DENY" | "INHERIT"
+
 export type RoomMemberDto = {
 	userId: string
 	username: string
@@ -19,7 +21,14 @@ export type RoomState = {
 	chatMode: ChatMode
 	fileMode: FileMode
 	ownerId: string
-	members: Array<{ id: string; name: string; role: RoomRole; online?: boolean }>
+	members: Array<{
+		id: string
+		name: string
+		role: RoomRole
+		online?: boolean
+		chatPermission?: ManualPermission
+		filePermission?: ManualPermission
+	}>
 }
 
 export const updateChatMode = async (roomId: string, chatMode: ChatMode, token: string): Promise<RoomState> => {
@@ -44,6 +53,27 @@ export const updateFileMode = async (roomId: string, fileMode: FileMode, token: 
 		},
 		body: JSON.stringify({ fileMode }),
 	})
+	if (!res.ok) throw new Error(await readError(res))
+	return (await res.json()) as RoomState
+}
+
+export const updateMemberPermissions = async (
+	roomId: string,
+	userId: string,
+	permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission },
+	token: string,
+): Promise<RoomState> => {
+	const res = await fetch(
+		`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}/permissions`,
+		{
+			method: "PATCH",
+			headers: {
+				"Content-Type": "application/json",
+				...authHeaders(token),
+			},
+			body: JSON.stringify(permissions),
+		},
+	)
 	if (!res.ok) throw new Error(await readError(res))
 	return (await res.json()) as RoomState
 }

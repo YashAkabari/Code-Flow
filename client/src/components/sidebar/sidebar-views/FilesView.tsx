@@ -4,7 +4,8 @@ import { useAppContext } from "@/context/AppContext"
 import { useFileSystem } from "@/context/FileContext"
 import useResponsive from "@/hooks/useResponsive"
 import { FileSystemItem } from "@/types/file"
-import { canWriteFile } from "@/utils/fileWritePermissions"
+import { canUserWriteFilesEffective } from "@/utils/manualPermissions"
+import { loadRoomAuth } from "@/utils/roomAuth"
 import cn from "classnames"
 import { BiArchiveIn } from "react-icons/bi"
 import { TbFileUpload } from "react-icons/tb"
@@ -20,8 +21,11 @@ function FilesView() {
 
     const canWrite = useMemo(() => {
         if (!room?.fileMode) return true
-        return canWriteFile((currentUser.role || "USER") as "OWNER" | "ADMIN" | "USER", room.fileMode)
-    }, [currentUser.role, room?.fileMode])
+        const selfId = currentUser.userId || (currentUser.roomId ? loadRoomAuth(currentUser.roomId)?.userId : undefined)
+        const selfMember = room?.members.find((m) => m.id === selfId)
+        const myRole = (selfMember?.role || currentUser.role || "USER") as any
+        return canUserWriteFilesEffective(room as any, selfMember as any, myRole)
+    }, [currentUser.role, currentUser.roomId, currentUser.userId, room?.fileMode, room?.members])
 
     const handleOpenDirectory = async () => {
         try {

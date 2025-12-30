@@ -7,6 +7,7 @@ import { FormEvent, useEffect, useRef, useState } from "react"
 import { LuSendHorizontal, LuSmile } from "react-icons/lu"
 import { v4 as uuidV4 } from "uuid"
 import { loadRoomAuth } from "@/utils/roomAuth"
+import { canUserChatEffective } from "@/utils/manualPermissions"
 
 import Picker from "@emoji-mart/react"
 import data from "@emoji-mart/data"
@@ -21,11 +22,9 @@ function ChatInput() {
     const [inputValue, setInputValue] = useState("")
 
     const selfId = currentUser.userId || (currentUser.roomId ? loadRoomAuth(currentUser.roomId)?.userId : undefined)
-    const myRole = room?.members.find((m) => m.id === selfId)?.role || currentUser.role || "USER"
-    const canWriteChat =
-        room?.chatMode === "ALL" ||
-        (room?.chatMode === "HOST_ONLY" && myRole !== "USER") ||
-        !room?.chatMode // if room state hasn't arrived yet, keep existing behavior
+    const selfMember = room?.members.find((m) => m.id === selfId)
+    const myRole = selfMember?.role || currentUser.role || "USER"
+    const canWriteChat = canUserChatEffective(room, selfMember, myRole)
 
     const handleSendMessage = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault()

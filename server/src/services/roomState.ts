@@ -13,6 +13,8 @@ export type RoomMemberState = {
 	role: RoomRole
 	// Extra fields used by existing UI
 	online: boolean
+	chatPermission?: "ALLOW" | "DENY" | "INHERIT"
+	filePermission?: "ALLOW" | "DENY" | "INHERIT"
 }
 
 export type RoomState = {
@@ -45,6 +47,8 @@ export const buildRoomState = async (roomId: string): Promise<RoomState> => {
 			name: u.username,
 			role,
 			online: online.has(userId),
+			chatPermission: (m as unknown as { chatPermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.chatPermission,
+			filePermission: (m as unknown as { filePermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.filePermission,
 		}
 	})
 

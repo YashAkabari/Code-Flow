@@ -22,6 +22,7 @@ import { getUserRoomRole } from "./rbac/resolveRole"
 import { canDeleteMessage } from "./rbac/messagePermissions"
 import { canWriteFile } from "./rbac/fileWritePermissions"
 import { getRoomFileMode } from "./services/roomFilePolicyCache"
+import { canSendMessageEffective, canWriteFileEffective } from "./rbac/manualPermissions"
 
 dotenv.config()
 
@@ -200,6 +201,13 @@ io.on("connection", (socket) => {
 	})
 
 	// Handle file actions
+	const canWriteFilesForUser = async (roomId: string, userId: string, fallbackRole: RoomRole, fileMode: "ALL" | "HOST_ONLY") => {
+		const member = await RoomMember.findOne({ roomId, userId }).lean()
+		const role = ((member?.role as RoomRole) ?? fallbackRole) as RoomRole
+		const manual = (member as unknown as { filePermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.filePermission
+		return canWriteFileEffective(role, fileMode, manual)
+	}
+
 	socket.on(
 		SocketEvent.SYNC_FILE_STRUCTURE,
 		({ fileStructure, openFiles, activeFile, socketId }) => {
@@ -220,7 +228,7 @@ io.on("connection", (socket) => {
 				const roomId = user.roomId
 				const fileMode = await getRoomFileMode(roomId)
 				const role = user.role ?? RoomRole.USER
-				if (!canWriteFile(role, fileMode)) return
+				if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 				socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_CREATED, {
 					parentDirId,
 					newDirectory,
@@ -236,7 +244,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
-			if (!canWriteFile(role, fileMode)) return
+			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_UPDATED, {
 				dirId,
 				children,
@@ -251,7 +259,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
-			if (!canWriteFile(role, fileMode)) return
+			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_RENAMED, {
 				dirId,
 				newName,
@@ -266,7 +274,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
-			if (!canWriteFile(role, fileMode)) return
+			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_DELETED, { dirId })
 		})()
 	})
@@ -278,7 +286,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
-			if (!canWriteFile(role, fileMode)) return
+			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_CREATED, { parentDirId, newFile })
 		})()
 	})
@@ -290,7 +298,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
-			if (!canWriteFile(role, fileMode)) return
+			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_UPDATED, {
 				fileId,
 				newContent,
@@ -305,7 +313,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
-			if (!canWriteFile(role, fileMode)) return
+			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_RENAMED, {
 				fileId,
 				newName,
@@ -320,7 +328,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
-			if (!canWriteFile(role, fileMode)) return
+			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId })
 		})()
 	})
@@ -347,14 +355,16 @@ io.on("connection", (socket) => {
 		const roomId = user.roomId
 		if (!roomId) return
 		try {
-			const actorRole = await getUserRoomRole(roomId, user.userId)
+			const member = await RoomMember.findOne({ roomId, userId: user.userId }).lean()
+			const actorRole = ((member?.role as RoomRole) ?? (await getUserRoomRole(roomId, user.userId))) as RoomRole | null
 			if (!actorRole) {
 				io.to(socket.id).emit("error", { message: "not_a_member" })
 				return
 			}
 			const roomDoc = await Room.findOne({ roomId }).lean()
 			const chatMode = ((roomDoc as unknown as { chatMode?: "ALL" | "HOST_ONLY" } | null)?.chatMode ?? "ALL")
-			if (!canSendMessage(actorRole, chatMode)) {
+			const manual = (member as unknown as { chatPermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.chatPermission
+			if (!canSendMessageEffective(actorRole, chatMode, manual)) {
 				io.to(socket.id).emit("error", { message: "chat_readonly" })
 				return
 			}

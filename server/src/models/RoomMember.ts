@@ -1,6 +1,8 @@
 import mongoose, { Schema, type InferSchemaType } from "mongoose"
 import { RoomRole } from "../types/rbac"
 
+export type ManualPermission = "ALLOW" | "DENY" | "INHERIT"
+
 const RoomMemberSchema = new Schema(
 	{
 		roomId: { type: String, required: true, index: true },
@@ -11,6 +13,8 @@ const RoomMemberSchema = new Schema(
 			required: true,
 			default: RoomRole.USER,
 		},
+		chatPermission: { type: String, enum: ["ALLOW", "DENY", "INHERIT"], default: "INHERIT" },
+		filePermission: { type: String, enum: ["ALLOW", "DENY", "INHERIT"], default: "INHERIT" },
 	},
 	{ timestamps: true },
 )

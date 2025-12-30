@@ -1,21 +1,24 @@
-import { deleteRoom, demoteMember, promoteMember, removeMember, transferOwnership, updateChatMode, updateFileMode } from "@/api/roomsApi"
+import { deleteRoom, demoteMember, promoteMember, removeMember, transferOwnership, updateChatMode, updateFileMode, updateMemberPermissions } from "@/api/roomsApi"
 import { useAppContext } from "@/context/AppContext"
 import useResponsive from "@/hooks/useResponsive"
-import type { ChatMode, FileMode, RoomRole } from "@/types/room"
+import type { ChatMode, FileMode, ManualPermission, RoomRole } from "@/types/room"
 import { loadRoomAuth } from "@/utils/roomAuth"
 import { canDeleteRoom, canDemoteAdminToUser, canPromoteUserToAdmin, canRemoveUserFromRoom, canTransferOwnershipTo } from "@/utils/roomPermissions"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import toast from "react-hot-toast"
 import Avatar from "react-avatar"
 import { FaUserPlus } from "react-icons/fa"
-import { MdDelete } from "react-icons/md"
+import { MdCheck, MdDelete } from "react-icons/md"
 import { RiArrowDownSLine } from "react-icons/ri"
 import { PiCaretDownBold } from "react-icons/pi"
+import { BsThreeDotsVertical } from "react-icons/bs"
 
 function AdminView() {
 	const { viewHeight } = useResponsive()
 	const { currentUser, room } = useAppContext()
 	const [loading, setLoading] = useState(false)
+	const [openPermissionsUserId, setOpenPermissionsUserId] = useState<string | null>(null)
+	const [memberLoading, setMemberLoading] = useState<Record<string, boolean>>({})
 
 	const roomId = currentUser.roomId
 
@@ -31,6 +34,46 @@ function AdminView() {
 		const member = room?.members.find((m) => m.id === selfId)
 		return (member?.role || currentUser.role || "USER") as RoomRole
 	}, [currentUser.role, currentUser.userId, room?.members, roomId])
+
+	useEffect(() => {
+		const onDocMouseDown = (e: MouseEvent) => {
+			if (!openPermissionsUserId) return
+			const target = e.target as HTMLElement | null
+			if (!target) return
+			if (target.closest('[data-admin-perm="true"]')) return
+			setOpenPermissionsUserId(null)
+		}
+		document.addEventListener("mousedown", onDocMouseDown)
+		return () => document.removeEventListener("mousedown", onDocMouseDown)
+	}, [openPermissionsUserId])
+
+	const setMemberBusy = (userId: string, busy: boolean) => {
+		setMemberLoading((prev) => ({ ...prev, [userId]: busy }))
+	}
+
+	const onUpdateMemberPermissions = async (
+		targetUserId: string,
+		permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission },
+	) => {
+		if (!roomId || !token) return
+		setMemberBusy(targetUserId, true)
+		try {
+			await updateMemberPermissions(roomId, targetUserId, permissions, token)
+			toast.success("Member permissions updated")
+			setOpenPermissionsUserId(null)
+		} catch (err) {
+			toast.error((err as Error)?.message || "Update failed")
+		} finally {
+			setMemberBusy(targetUserId, false)
+		}
+	}
+
+	const getManual = (value: ManualPermission | undefined): ManualPermission => value ?? "INHERIT"
+	const canManageTarget = (actor: RoomRole, target: RoomRole): boolean => {
+		if (actor === "OWNER") return target !== "OWNER"
+		if (actor === "ADMIN") return target === "USER"
+		return false
+	}
 
 	const onChatModeChange = async (next: ChatMode) => {
 		if (!roomId || !token) return
@@ -148,7 +191,7 @@ function AdminView() {
 			) : !room ? (
 				<p className="text-sm text-gray-400">Room state is still loading…</p>
 			) : (
-				<div className="flex flex-col gap-3 overflow-auto pt-3">
+				<div className="flex flex-1 flex-col gap-3 pt-3 min-h-0">
 					<div className="grid grid-cols-2 gap-3">
 						<div className="rounded-lg border border-darkHover bg-dark p-3">
 							<p className="text-xs text-gray-400">Total Users</p>
@@ -211,17 +254,22 @@ function AdminView() {
 					<div className="pt-1">
 						<p className="text-sm font-semibold">Room Members ({members.length})</p>
 					</div>
-
-					{members.length === 0 && !loading ? (
-						<p className="text-sm text-gray-400">No members found.</p>
-					) : (
-						members.map((m) => {
+					<div className="flex flex-1 flex-col gap-3 overflow-y-auto min-h-0">
+						{members.length === 0 && !loading ? (
+							<p className="text-sm text-gray-400">No members found.</p>
+						) : (
+							members.map((m) => {
 							const selfId = currentUser.userId || (roomId ? loadRoomAuth(roomId)?.userId : undefined)
 							const isSelf = !!selfId && m.id === selfId
 							const showPromote = !isSelf && canPromoteUserToAdmin(actorRole, m.role)
 							const showDemote = !isSelf && canDemoteAdminToUser(actorRole, m.role)
 							const showRemove = !isSelf && canRemoveUserFromRoom(actorRole, m.role)
 							const showTransfer = !isSelf && canTransferOwnershipTo(actorRole, m.role)
+							const showPermMenu = (actorRole === "OWNER" || actorRole === "ADMIN") && !isSelf
+							const canEditTarget = !isSelf && canManageTarget(actorRole, m.role)
+							const isMemberBusy = !!memberLoading[m.id]
+							const chatPerm = getManual(m.chatPermission)
+							const filePerm = getManual(m.filePermission)
 
 							return (
 								<div
@@ -252,7 +300,7 @@ function AdminView() {
 										</div>
 									</div>
 
-									<div className="flex flex-shrink-0 items-center gap-2">
+									<div className="relative flex flex-shrink-0 items-center gap-2">
 											{showTransfer && (
 												<button
 													className="rounded-md bg-white px-3 py-2 text-xs text-black"
@@ -271,6 +319,88 @@ function AdminView() {
 												<FaUserPlus size={16} />
 											</button>
 										)}
+
+									{showPermMenu && (
+										<button
+											data-admin-perm="true"
+											className="flex h-9 w-9 items-center justify-center rounded-md bg-darkHover text-white disabled:cursor-not-allowed disabled:opacity-50"
+											aria-label={`Open permissions menu for ${m.name}`}
+											title={!canEditTarget ? "You don't have permission to edit this user" : "Member permissions"}
+											disabled={!canEditTarget || isMemberBusy}
+											onClick={() => setOpenPermissionsUserId((prev) => (prev === m.id ? null : m.id))}
+										>
+											<BsThreeDotsVertical size={16} />
+										</button>
+									)}
+
+									{openPermissionsUserId === m.id && (
+										<div
+											data-admin-perm="true"
+											className="absolute right-0 top-10 z-50 w-56 rounded-lg border border-darkHover bg-dark p-2"
+											role="menu"
+											aria-label={`Permissions menu for ${m.name}`}
+										>
+											<p className="px-2 pb-1 text-xs font-semibold text-gray-300">Chat Permission</p>
+											<button
+												className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+												disabled={!canEditTarget || isMemberBusy}
+												onClick={() => void onUpdateMemberPermissions(m.id, { chatPermission: "ALLOW" })}
+												aria-label="Allow chat"
+											>
+												<span>Allow chat</span>
+												{chatPerm === "ALLOW" && <MdCheck size={16} />}
+											</button>
+											<button
+												className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+												disabled={!canEditTarget || isMemberBusy}
+												onClick={() => void onUpdateMemberPermissions(m.id, { chatPermission: "DENY" })}
+												aria-label="Deny chat"
+											>
+												<span>Deny chat</span>
+												{chatPerm === "DENY" && <MdCheck size={16} />}
+											</button>
+											<button
+												className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+												disabled={!canEditTarget || isMemberBusy}
+												onClick={() => void onUpdateMemberPermissions(m.id, { chatPermission: "INHERIT" })}
+												aria-label="Inherit chat permission"
+											>
+												<span>Inherit room setting</span>
+												{chatPerm === "INHERIT" && <MdCheck size={16} />}
+											</button>
+
+											<div className="my-2 h-px w-full bg-darkHover" />
+
+											<p className="px-2 pb-1 text-xs font-semibold text-gray-300">File Permission</p>
+											<button
+												className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+												disabled={!canEditTarget || isMemberBusy}
+												onClick={() => void onUpdateMemberPermissions(m.id, { filePermission: "ALLOW" })}
+												aria-label="Allow file edit"
+											>
+												<span>Allow file edit</span>
+												{filePerm === "ALLOW" && <MdCheck size={16} />}
+											</button>
+											<button
+												className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+												disabled={!canEditTarget || isMemberBusy}
+												onClick={() => void onUpdateMemberPermissions(m.id, { filePermission: "DENY" })}
+												aria-label="Deny file edit"
+											>
+												<span>Deny file edit</span>
+												{filePerm === "DENY" && <MdCheck size={16} />}
+											</button>
+											<button
+												className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+												disabled={!canEditTarget || isMemberBusy}
+												onClick={() => void onUpdateMemberPermissions(m.id, { filePermission: "INHERIT" })}
+												aria-label="Inherit file permission"
+											>
+												<span>Inherit room setting</span>
+												{filePerm === "INHERIT" && <MdCheck size={16} />}
+											</button>
+										</div>
+									)}
 										{showDemote && (
 											<button
 												className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-black"
@@ -292,8 +422,9 @@ function AdminView() {
 									</div>
 								</div>
 							)
-						})
-					)}
+							})
+						)}
+					</div>
 				</div>
 			)}
 		</div>
