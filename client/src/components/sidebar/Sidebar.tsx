@@ -7,6 +7,7 @@ import useWindowDimensions from "@/hooks/useWindowDimensions"
 import { ACTIVITY_STATE } from "@/types/app"
 import { SocketEvent } from "@/types/socket"
 import { VIEWS } from "@/types/view"
+import { canUserDrawEffective } from "@/utils/manualPermissions"
 import { IoCodeSlash } from "react-icons/io5"
 import { MdOutlineDraw } from "react-icons/md"
 import cn from "classnames"
@@ -24,7 +25,7 @@ function Sidebar() {
         setIsSidebarOpen,
     } = useViews()
     const { minHeightReached } = useResponsive()
-    const { activityState, setActivityState, currentUser } = useAppContext()
+    const { activityState, setActivityState, currentUser, room } = useAppContext()
     const { socket } = useSocket()
     const { isMobile } = useWindowDimensions()
     const [showTooltip, setShowTooltip] = useState(true)
@@ -35,6 +36,10 @@ function Sidebar() {
             setActiveView(VIEWS.FILES)
         }
     }, [activeView, currentUser.role, setActiveView])
+
+    const selfMember = room?.members?.find((m) => !!currentUser.userId && m.id === currentUser.userId) ?? null
+    const canDraw = canUserDrawEffective(room as any, selfMember as any, ((currentUser.role ?? "USER") as any))
+
 
     const changeState = () => {
         setShowTooltip(false)
@@ -96,13 +101,13 @@ function Sidebar() {
                 {/* Button to change activity state coding or drawing */}
                 <div className="flex h-fit items-center justify-center">
                     <button
-                        className="justify-cente flex items-center  rounded p-1.5 transition-colors duration-200 ease-in-out hover:bg-[#3D404A]"
+                        className="justify-cente flex items-center rounded p-1.5 transition-colors duration-200 ease-in-out hover:bg-[#3D404A] disabled:cursor-not-allowed disabled:opacity-50"
                         onClick={changeState}
                         onMouseEnter={() => setShowTooltip(true)}
                         data-tooltip-id="activity-state-tooltip"
                         data-tooltip-content={
                             activityState === ACTIVITY_STATE.CODING
-                                ? "Switch to Drawing Mode"
+                                ? (canDraw ? "Switch to Drawing Mode" : "View drawing (read-only)")
                                 : "Switch to Coding Mode"
                         }
                     >

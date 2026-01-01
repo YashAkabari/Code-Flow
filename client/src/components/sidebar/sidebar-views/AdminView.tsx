@@ -1,7 +1,7 @@
-import { deleteRoom, demoteMember, promoteMember, removeMember, transferOwnership, updateChatMode, updateFileMode, updateMemberPermissions } from "@/api/roomsApi"
+import { deleteRoom, demoteMember, promoteMember, removeMember, transferOwnership, updateChatMode, updateDrawingMode, updateFileMode, updateMemberPermissions } from "@/api/roomsApi"
 import { useAppContext } from "@/context/AppContext"
 import useResponsive from "@/hooks/useResponsive"
-import type { ChatMode, FileMode, ManualPermission, RoomRole } from "@/types/room"
+import type { ChatMode, DrawingMode, FileMode, ManualPermission, RoomRole } from "@/types/room"
 import { loadRoomAuth } from "@/utils/roomAuth"
 import { canDeleteRoom, canDemoteAdminToUser, canPromoteUserToAdmin, canRemoveUserFromRoom, canTransferOwnershipTo } from "@/utils/roomPermissions"
 import { useEffect, useMemo, useState } from "react"
@@ -53,7 +53,7 @@ function AdminView() {
 
 	const onUpdateMemberPermissions = async (
 		targetUserId: string,
-		permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission },
+		permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission; drawingPermission?: ManualPermission },
 	) => {
 		if (!roomId || !token) return
 		setMemberBusy(targetUserId, true)
@@ -94,6 +94,19 @@ function AdminView() {
 		try {
 			await updateFileMode(roomId, next, token)
 			toast.success("File mode updated")
+		} catch (err) {
+			toast.error((err as Error)?.message || "Update failed")
+		} finally {
+			setLoading(false)
+		}
+	}
+
+	const onDrawingModeChange = async (next: DrawingMode) => {
+		if (!roomId || !token) return
+		setLoading(true)
+		try {
+			await updateDrawingMode(roomId, next, token)
+			toast.success("Drawing mode updated")
 		} catch (err) {
 			toast.error((err as Error)?.message || "Update failed")
 		} finally {
@@ -162,6 +175,7 @@ function AdminView() {
 	const adminsCount = members.filter((m) => m.role === "ADMIN" || m.role === "OWNER").length
 	const chatMode = room?.chatMode || "ALL"
 	const fileMode = (room as unknown as { fileMode?: FileMode } | null)?.fileMode || "ALL"
+	const drawingMode = (room as unknown as { drawingMode?: DrawingMode } | null)?.drawingMode || "ALL"
 
 	return (
 		<div className="flex flex-col p-4" style={{ height: viewHeight }}>
@@ -251,6 +265,30 @@ function AdminView() {
 						</div>
 					)}
 
+					{(actorRole === "OWNER" || actorRole === "ADMIN") && (
+						<div className="rounded-lg border border-darkHover bg-dark p-3">
+							<p className="text-sm font-semibold">Drawing permissions</p>
+							<div className="pt-3">
+								<div className="flex items-center justify-between gap-3">
+									<label className="text-xs text-gray-300">Who can use drawing</label>
+									<div className="relative">
+										<select
+											className="w-[200px] rounded-md border-none bg-darkHover px-3 py-2 pr-9 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
+											value={drawingMode}
+											onChange={(e) => void onDrawingModeChange(e.target.value as DrawingMode)}
+											disabled={loading}
+											aria-label="Drawing permissions"
+										>
+											<option value="ALL">Everyone</option>
+											<option value="HOST_ONLY">Host & admins</option>
+										</select>
+										<PiCaretDownBold size={14} className="pointer-events-none absolute bottom-2.5 right-3 z-10 text-white" />
+									</div>
+								</div>
+							</div>
+						</div>
+					)}
+
 					<div className="pt-1">
 						<p className="text-sm font-semibold">Room Members ({members.length})</p>
 					</div>
@@ -270,6 +308,7 @@ function AdminView() {
 							const isMemberBusy = !!memberLoading[m.id]
 							const chatPerm = getManual(m.chatPermission)
 							const filePerm = getManual(m.filePermission)
+													const drawingPerm = getManual((m as unknown as { drawingPermission?: ManualPermission } | null)?.drawingPermission)
 
 							return (
 								<div
@@ -336,7 +375,7 @@ function AdminView() {
 									{openPermissionsUserId === m.id && (
 										<div
 											data-admin-perm="true"
-											className="absolute right-0 top-10 z-50 w-56 rounded-lg border border-darkHover bg-dark p-2"
+											className="absolute right-0 top-10 z-50 w-56 max-h-80 overflow-y-auto rounded-lg border border-darkHover bg-dark p-2"
 											role="menu"
 											aria-label={`Permissions menu for ${m.name}`}
 										>
@@ -399,6 +438,37 @@ function AdminView() {
 												<span>Inherit room setting</span>
 												{filePerm === "INHERIT" && <MdCheck size={16} />}
 											</button>
+
+															<div className="my-2 h-px w-full bg-darkHover" />
+
+															<p className="px-2 pb-1 text-xs font-semibold text-gray-300">Drawing Permission</p>
+															<button
+																className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+																disabled={!canEditTarget || isMemberBusy}
+																onClick={() => void onUpdateMemberPermissions(m.id, { drawingPermission: "ALLOW" })}
+																aria-label="Allow drawing"
+															>
+																<span>Allow drawing</span>
+																{drawingPerm === "ALLOW" && <MdCheck size={16} />}
+															</button>
+															<button
+																className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+																disabled={!canEditTarget || isMemberBusy}
+																onClick={() => void onUpdateMemberPermissions(m.id, { drawingPermission: "DENY" })}
+																aria-label="Deny drawing"
+															>
+																<span>Deny drawing</span>
+																{drawingPerm === "DENY" && <MdCheck size={16} />}
+															</button>
+															<button
+																className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+																disabled={!canEditTarget || isMemberBusy}
+																onClick={() => void onUpdateMemberPermissions(m.id, { drawingPermission: "INHERIT" })}
+																aria-label="Inherit drawing permission"
+															>
+																<span>Inherit room setting</span>
+																{drawingPerm === "INHERIT" && <MdCheck size={16} />}
+															</button>
 										</div>
 									)}
 										{showDemote && (

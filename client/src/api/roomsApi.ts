@@ -6,6 +6,8 @@ export type ChatMode = "ALL" | "HOST_ONLY"
 
 export type FileMode = "ALL" | "HOST_ONLY"
 
+export type DrawingMode = "ALL" | "HOST_ONLY"
+
 export type ManualPermission = "ALLOW" | "DENY" | "INHERIT"
 
 export type RoomMemberDto = {
@@ -20,6 +22,7 @@ export type RoomState = {
 	roomId: string
 	chatMode: ChatMode
 	fileMode: FileMode
+	drawingMode: DrawingMode
 	ownerId: string
 	members: Array<{
 		id: string
@@ -28,6 +31,7 @@ export type RoomState = {
 		online?: boolean
 		chatPermission?: ManualPermission
 		filePermission?: ManualPermission
+		drawingPermission?: ManualPermission
 	}>
 }
 
@@ -57,10 +61,23 @@ export const updateFileMode = async (roomId: string, fileMode: FileMode, token: 
 	return (await res.json()) as RoomState
 }
 
+export const updateDrawingMode = async (roomId: string, drawingMode: DrawingMode, token: string): Promise<RoomState> => {
+	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/drawing-mode`, {
+		method: "PATCH",
+		headers: {
+			"Content-Type": "application/json",
+			...authHeaders(token),
+		},
+		body: JSON.stringify({ drawingMode }),
+	})
+	if (!res.ok) throw new Error(await readError(res))
+	return (await res.json()) as RoomState
+}
+
 export const updateMemberPermissions = async (
 	roomId: string,
 	userId: string,
-	permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission },
+	permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission; drawingPermission?: ManualPermission },
 	token: string,
 ): Promise<RoomState> => {
 	const res = await fetch(

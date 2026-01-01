@@ -15,6 +15,7 @@ const RoomMemberSchema = new Schema(
 		},
 		chatPermission: { type: String, enum: ["ALLOW", "DENY", "INHERIT"], default: "INHERIT" },
 		filePermission: { type: String, enum: ["ALLOW", "DENY", "INHERIT"], default: "INHERIT" },
+		drawingPermission: { type: String, enum: ["ALLOW", "DENY", "INHERIT"], default: "INHERIT" },
 	},
 	{ timestamps: true },
 )

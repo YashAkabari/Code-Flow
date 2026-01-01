@@ -4,6 +4,8 @@ export type ChatMode = "ALL" | "HOST_ONLY"
 
 export type FileMode = "ALL" | "HOST_ONLY"
 
+export type DrawingMode = "ALL" | "HOST_ONLY"
+
 export type ManualPermission = "ALLOW" | "DENY" | "INHERIT"
 
 export type RoomMember = {
@@ -13,12 +15,14 @@ export type RoomMember = {
 	online?: boolean
 	chatPermission?: ManualPermission
 	filePermission?: ManualPermission
+	drawingPermission?: ManualPermission
 }
 
 export type RoomState = {
 	roomId: string
 	chatMode: ChatMode
 	fileMode: FileMode
+	drawingMode: DrawingMode
 	ownerId: string
 	members: RoomMember[]
 }

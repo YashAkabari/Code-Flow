@@ -10,12 +10,14 @@ import { RoomRole } from "../types/rbac"
 import { canDemoteUser, canPromoteUser, canRemoveUser, canTransferOwnership, canDeleteRoom, canManageMemberPermissions } from "../rbac/permissions"
 import { canChangeChatMode, isChatMode, type ChatMode } from "../rbac/chatPermissions"
 import { canManageFileMode, isFileMode, type FileMode } from "../rbac/fileWritePermissions"
+import { canManageDrawingMode, isDrawingMode, type DrawingMode } from "../rbac/drawingPermissions"
 import { isManualPermission, type ManualPermission } from "../rbac/manualPermissions"
 import type { Server as SocketIoServer } from "socket.io"
 import { SocketEvent } from "../types/socket"
 import * as userModel from "../models/userModel"
 import { buildRoomState } from "../services/roomState"
 import { setRoomFileMode } from "../services/roomFilePolicyCache"
+import { setRoomDrawingMode } from "../services/roomDrawingPolicyCache"
 
 const router = Router()
 
@@ -66,6 +68,26 @@ router.patch("/rooms/:roomId/file-mode", requireJwtAuth, async (req: AuthedReque
 
 	await Room.updateOne({ roomId }, { $set: { fileMode: fileMode as FileMode } }, { upsert: true })
 	setRoomFileMode(roomId, fileMode as FileMode)
+
+	const io = getIo(req)
+	const room = await emitRoomUpdated(io, roomId)
+	return res.json(room)
+})
+
+router.patch("/rooms/:roomId/drawing-mode", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+	const drawingMode = (req.body as { drawingMode?: unknown } | null)?.drawingMode
+
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+	if (!isDrawingMode(drawingMode)) return res.status(400).json({ error: "invalid_drawing_mode" })
+
+	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+	if (!canManageDrawingMode(actorRole)) return res.status(403).json({ error: "forbidden" })
+
+	await Room.updateOne({ roomId }, { $set: { drawingMode: drawingMode as DrawingMode } }, { upsert: true })
+	setRoomDrawingMode(roomId, drawingMode as DrawingMode)
 
 	const io = getIo(req)
 	const room = await emitRoomUpdated(io, roomId)
@@ -241,9 +263,10 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 
 router.patch("/rooms/:roomId/members/:userId/permissions", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
 	const { roomId, userId } = req.params
-	const body = (req.body as { chatPermission?: unknown; filePermission?: unknown } | null) ?? null
+	const body = (req.body as { chatPermission?: unknown; filePermission?: unknown; drawingPermission?: unknown } | null) ?? null
 	const chatPermission = body?.chatPermission
 	const filePermission = body?.filePermission
+	const drawingPermission = body?.drawingPermission
 
 	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
 	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
@@ -256,7 +279,10 @@ router.patch("/rooms/:roomId/members/:userId/permissions", requireJwtAuth, async
 	if (filePermission !== undefined && !isManualPermission(filePermission)) {
 		return res.status(400).json({ error: "invalid_file_permission" })
 	}
-	if (chatPermission === undefined && filePermission === undefined) {
+	if (drawingPermission !== undefined && !isManualPermission(drawingPermission)) {
+		return res.status(400).json({ error: "invalid_drawing_permission" })
+	}
+	if (chatPermission === undefined && filePermission === undefined && drawingPermission === undefined) {
 		return res.status(400).json({ error: "no_changes" })
 	}
 
@@ -273,6 +299,9 @@ router.patch("/rooms/:roomId/members/:userId/permissions", requireJwtAuth, async
 	}
 	if (filePermission !== undefined) {
 		targetMember.filePermission = filePermission as ManualPermission
+	}
+	if (drawingPermission !== undefined) {
+		targetMember.drawingPermission = drawingPermission as ManualPermission
 	}
 	await targetMember.save()
 

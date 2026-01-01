@@ -22,7 +22,8 @@ import { getUserRoomRole } from "./rbac/resolveRole"
 import { canDeleteMessage } from "./rbac/messagePermissions"
 import { canWriteFile } from "./rbac/fileWritePermissions"
 import { getRoomFileMode } from "./services/roomFilePolicyCache"
-import { canSendMessageEffective, canWriteFileEffective } from "./rbac/manualPermissions"
+import { canSendMessageEffective, canWriteFileEffective, canUseDrawingEffective } from "./rbac/manualPermissions"
+import { getRoomDrawingMode } from "./services/roomDrawingPolicyCache"
 
 dotenv.config()
 
@@ -206,6 +207,14 @@ io.on("connection", (socket) => {
 		const role = ((member?.role as RoomRole) ?? fallbackRole) as RoomRole
 		const manual = (member as unknown as { filePermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.filePermission
 		return canWriteFileEffective(role, fileMode, manual)
+	}
+
+	// Handle drawing actions
+	const canUseDrawingForUser = async (roomId: string, userId: string, fallbackRole: RoomRole, drawingMode: "ALL" | "HOST_ONLY") => {
+		const member = await RoomMember.findOne({ roomId, userId }).lean()
+		const role = ((member?.role as RoomRole) ?? fallbackRole) as RoomRole
+		const manual = (member as unknown as { drawingPermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.drawingPermission
+		return canUseDrawingEffective(role, drawingMode, manual)
 	}
 
 	socket.on(
@@ -524,19 +533,39 @@ io.on("connection", (socket) => {
 	})
 
 	socket.on(SocketEvent.REQUEST_DRAWING, () => {
-		const roomId = userModel.getRoomId(socket.id)
-		if (!roomId) return
-		socket.broadcast.to(roomId).emit(SocketEvent.REQUEST_DRAWING, { socketId: socket.id })
+		;(async () => {
+			const existing = userModel.getUserBySocketId(socket.id)
+			if (!existing?.roomId) return
+			const roomId = existing.roomId
+			// View-only is allowed for all members. Edit permission is enforced on DRAWING_UPDATE.
+			socket.broadcast.to(roomId).emit(SocketEvent.REQUEST_DRAWING, { socketId: socket.id })
+		})()
 	})
 
 	socket.on(SocketEvent.SYNC_DRAWING, ({ drawingData, socketId }) => {
-		socket.broadcast.to(socketId).emit(SocketEvent.SYNC_DRAWING, { drawingData })
+		;(async () => {
+			const existing = userModel.getUserBySocketId(socket.id)
+			if (!existing?.roomId) return
+			const roomId = existing.roomId
+
+			const receiver = typeof socketId === "string" ? userModel.getUserBySocketId(socketId) : null
+			if (!receiver?.roomId || receiver.roomId !== roomId) return
+			// View-only is allowed for all members. We still restrict who can publish updates via DRAWING_UPDATE.
+			socket.broadcast.to(socketId).emit(SocketEvent.SYNC_DRAWING, { drawingData })
+		})()
 	})
 
 	socket.on(SocketEvent.DRAWING_UPDATE, ({ snapshot }) => {
-		const roomId = userModel.getRoomId(socket.id)
-		if (!roomId) return
-		socket.broadcast.to(roomId).emit(SocketEvent.DRAWING_UPDATE, { snapshot })
+		;(async () => {
+			const existing = userModel.getUserBySocketId(socket.id)
+			if (!existing?.roomId) return
+			const roomId = existing.roomId
+			const drawingMode = await getRoomDrawingMode(roomId)
+			const role = (existing.role ?? RoomRole.USER) as RoomRole
+			if (!(await canUseDrawingForUser(roomId, existing.userId, role, drawingMode))) return
+
+			socket.broadcast.to(roomId).emit(SocketEvent.DRAWING_UPDATE, { snapshot })
+		})()
 	})
 })
 
