@@ -18,10 +18,11 @@ export function getCursorTooltips(users: RemoteUser[]) {
         if (!user.typing) {
             return null
         }
-        let text = user.username
+        const rolePrefix = user.role === "OWNER" ? "♛ " : user.role === "ADMIN" ? "★ " : ""
+        let text = `${rolePrefix}${user.username}`
         const pos = user.cursorPosition
         if (user) {
-            text = user.username
+            text = `${rolePrefix}${user.username}`
         }
 
         return {

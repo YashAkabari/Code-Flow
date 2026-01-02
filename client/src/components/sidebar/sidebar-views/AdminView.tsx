@@ -17,6 +17,7 @@ function AdminView() {
 	const { viewHeight } = useResponsive()
 	const { currentUser, room } = useAppContext()
 	const [loading, setLoading] = useState(false)
+	const [roomPermissionsOpen, setRoomPermissionsOpen] = useState(true)
 	const [openPermissionsUserId, setOpenPermissionsUserId] = useState<string | null>(null)
 	const [memberLoading, setMemberLoading] = useState<Record<string, boolean>>({})
 
@@ -218,74 +219,75 @@ function AdminView() {
 					</div>
 
 					{(actorRole === "OWNER" || actorRole === "ADMIN") && (
-						<div className="rounded-lg border border-darkHover bg-dark p-3">
-							<p className="text-sm font-semibold">Chat permissions</p>
-							<div className="pt-3">
-								<div className="flex items-center justify-between gap-3">
-									<label className="text-xs text-gray-300">Who can chat</label>
-									<div className="relative">
-										<select
-											className="w-[200px] rounded-md border-none bg-darkHover px-3 py-2 pr-9 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
-											value={chatMode}
-											onChange={(e) => void onChatModeChange(e.target.value as ChatMode)}
-											disabled={loading}
-											aria-label="Chat permissions"
-										>
-											<option value="ALL">Everyone</option>
-											<option value="HOST_ONLY">Host & admins</option>
-										</select>
-										<PiCaretDownBold size={14} className="pointer-events-none absolute bottom-2.5 right-3 z-10 text-white" />
-									</div>
-								</div>
-							</div>
-						</div>
-					)}
+						<div className="rounded-lg border border-darkHover bg-dark">
+							<button
+								className="flex w-full items-center justify-between gap-3 p-3 text-left"
+								onClick={() => setRoomPermissionsOpen((prev) => !prev)}
+								aria-expanded={roomPermissionsOpen}
+								aria-label="Toggle room permissions"
+								type="button"
+							>
+								<p className="text-sm font-semibold">Room permissions</p>
+								<RiArrowDownSLine
+									size={22}
+									className={"text-white transition-transform " + (roomPermissionsOpen ? "rotate-180" : "rotate-0")}
+								/>
+							</button>
 
-					{(actorRole === "OWNER" || actorRole === "ADMIN") && (
-						<div className="rounded-lg border border-darkHover bg-dark p-3">
-							<p className="text-sm font-semibold">File permissions</p>
-							<div className="pt-3">
-								<div className="flex items-center justify-between gap-3">
-									<label className="text-xs text-gray-300">Who can modify files</label>
-									<div className="relative">
-										<select
-											className="w-[200px] rounded-md border-none bg-darkHover px-3 py-2 pr-9 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
-											value={fileMode}
-											onChange={(e) => void onFileModeChange(e.target.value as FileMode)}
-											disabled={loading}
-											aria-label="File permissions"
-										>
-											<option value="ALL">Everyone</option>
-											<option value="HOST_ONLY">Host & admins</option>
-										</select>
-										<PiCaretDownBold size={14} className="pointer-events-none absolute bottom-2.5 right-3 z-10 text-white" />
+							{roomPermissionsOpen && (
+								<div className="flex flex-col gap-3 px-3 pb-3">
+									<div className="flex flex-col gap-1">
+										<label className="text-xs text-gray-300">Who can chat</label>
+										<div className="relative w-full">
+											<select
+												className="w-full rounded-md border-none bg-darkHover px-3 py-2 pr-9 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
+												value={chatMode}
+												onChange={(e) => void onChatModeChange(e.target.value as ChatMode)}
+												disabled={loading}
+												aria-label="Chat permissions"
+											>
+												<option value="ALL">Everyone</option>
+												<option value="HOST_ONLY">Host & admins</option>
+											</select>
+											<PiCaretDownBold size={14} className="pointer-events-none absolute right-3 top-1/2 z-10 -translate-y-1/2 text-white" />
+										</div>
 									</div>
-								</div>
-							</div>
-						</div>
-					)}
 
-					{(actorRole === "OWNER" || actorRole === "ADMIN") && (
-						<div className="rounded-lg border border-darkHover bg-dark p-3">
-							<p className="text-sm font-semibold">Drawing permissions</p>
-							<div className="pt-3">
-								<div className="flex items-center justify-between gap-3">
-									<label className="text-xs text-gray-300">Who can use drawing</label>
-									<div className="relative">
-										<select
-											className="w-[200px] rounded-md border-none bg-darkHover px-3 py-2 pr-9 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
-											value={drawingMode}
-											onChange={(e) => void onDrawingModeChange(e.target.value as DrawingMode)}
-											disabled={loading}
-											aria-label="Drawing permissions"
-										>
-											<option value="ALL">Everyone</option>
-											<option value="HOST_ONLY">Host & admins</option>
-										</select>
-										<PiCaretDownBold size={14} className="pointer-events-none absolute bottom-2.5 right-3 z-10 text-white" />
+									<div className="flex flex-col gap-1">
+										<label className="text-xs text-gray-300">Who can modify files</label>
+										<div className="relative w-full">
+											<select
+												className="w-full rounded-md border-none bg-darkHover px-3 py-2 pr-9 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
+												value={fileMode}
+												onChange={(e) => void onFileModeChange(e.target.value as FileMode)}
+												disabled={loading}
+												aria-label="File permissions"
+											>
+												<option value="ALL">Everyone</option>
+												<option value="HOST_ONLY">Host & admins</option>
+											</select>
+											<PiCaretDownBold size={14} className="pointer-events-none absolute right-3 top-1/2 z-10 -translate-y-1/2 text-white" />
+										</div>
+									</div>
+
+									<div className="flex flex-col gap-1">
+										<label className="text-xs text-gray-300">Who can use drawing</label>
+										<div className="relative w-full">
+											<select
+												className="w-full rounded-md border-none bg-darkHover px-3 py-2 pr-9 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-50"
+												value={drawingMode}
+												onChange={(e) => void onDrawingModeChange(e.target.value as DrawingMode)}
+												disabled={loading}
+												aria-label="Drawing permissions"
+											>
+												<option value="ALL">Everyone</option>
+												<option value="HOST_ONLY">Host & admins</option>
+											</select>
+											<PiCaretDownBold size={14} className="pointer-events-none absolute right-3 top-1/2 z-10 -translate-y-1/2 text-white" />
+										</div>
 									</div>
 								</div>
-							</div>
+							)}
 						</div>
 					)}
 
