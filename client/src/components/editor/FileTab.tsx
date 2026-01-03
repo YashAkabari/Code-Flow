@@ -7,8 +7,14 @@ import { useEffect, useRef } from "react"
 import customMapping from "@/utils/customMapping"
 import { useSettings } from "@/context/SettingContext"
 import langMap from "lang-map"
+import { RiFullscreenExitLine, RiFullscreenLine } from "react-icons/ri"
 
-function FileTab() {
+type FileTabProps = {
+    onToggleFullscreen?: () => void
+    isFullscreen?: boolean
+}
+
+function FileTab({ onToggleFullscreen, isFullscreen }: FileTabProps) {
     const {
         openFiles,
         closeFile,
@@ -68,37 +74,45 @@ function FileTab() {
     }, [activeFile?.name, setLanguage])
 
     return (
-        <div
-            className="flex h-[50px] w-full select-none gap-2 overflow-x-auto p-2 pb-0"
-            ref={fileTabRef}
-        >
-            {openFiles.map((file) => (
-                <span
-                    key={file.id}
-                    className={cn(
-                        "flex w-fit cursor-pointer items-center rounded-t-md px-2 py-1 text-white",
-                        { "bg-darkHover": file.id === activeFile?.id },
-                    )}
-                    onClick={() => changeActiveFile(file.id)}
-                >
-                    <Icon
-                        icon={getIconClassName(file.name)}
-                        fontSize={22}
-                        className="mr-2 min-w-fit"
-                    />
-                    <p
-                        className="flex-grow cursor-pointer overflow-hidden truncate"
-                        title={file.name}
+        <div className="flex h-[50px] w-full select-none items-center gap-2 p-2 pb-0">
+            <div className="flex flex-1 gap-2 overflow-x-auto" ref={fileTabRef}>
+                {openFiles.map((file) => (
+                    <span
+                        key={file.id}
+                        className={cn(
+                            "flex w-fit cursor-pointer items-center rounded-t-md px-2 py-1 text-white",
+                            { "bg-darkHover": file.id === activeFile?.id },
+                        )}
+                        onClick={() => changeActiveFile(file.id)}
                     >
-                        {file.name}
-                    </p>
-                    <IoClose
-                        className="ml-3 inline rounded-md hover:bg-darkHover"
-                        size={20}
-                        onClick={() => closeFile(file.id)}
-                    />
-                </span>
-            ))}
+                        <Icon
+                            icon={getIconClassName(file.name)}
+                            fontSize={22}
+                            className="mr-2 min-w-fit"
+                        />
+                        <p className="flex-grow cursor-pointer overflow-hidden truncate" title={file.name}>
+                            {file.name}
+                        </p>
+                        <IoClose
+                            className="ml-3 inline rounded-md hover:bg-darkHover"
+                            size={20}
+                            onClick={() => closeFile(file.id)}
+                        />
+                    </span>
+                ))}
+            </div>
+
+            {onToggleFullscreen && (
+                <button
+                    type="button"
+                    onClick={onToggleFullscreen}
+                    className="shrink-0 rounded-md p-2 text-white outline-none hover:bg-darkHover"
+                    aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                    title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                >
+                    {isFullscreen ? <RiFullscreenExitLine size={18} /> : <RiFullscreenLine size={18} />}
+                </button>
+            )}
         </div>
     )
 }

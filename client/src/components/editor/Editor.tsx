@@ -3,7 +3,6 @@ import { useFileSystem } from "@/context/FileContext"
 import { useSettings } from "@/context/SettingContext"
 import { useSocket } from "@/context/SocketContext"
 import usePageEvents from "@/hooks/usePageEvents"
-import useResponsive from "@/hooks/useResponsive"
 import { editorThemes } from "@/resources/Themes"
 import { FileSystemItem } from "@/types/file"
 import { SocketEvent } from "@/types/socket"
@@ -27,7 +26,6 @@ function Editor() {
     const { activeFile, setActiveFile } = useFileSystem()
     const { theme, language, fontSize } = useSettings()
     const { socket } = useSocket()
-    const { viewHeight } = useResponsive()
     const [timeOut, setTimeOut] = useState(setTimeout(() => {}, 0))
     const filteredUsers = useMemo(() => {
         const others = users.filter((u) => u.username !== currentUser.username)
@@ -166,8 +164,7 @@ function Editor() {
             maxWidth="100vw"
             style={{
                 fontSize: fontSize + "px",
-                height: viewHeight,
-                position: "relative",
+                height: "100%",
             }}
         />
     )

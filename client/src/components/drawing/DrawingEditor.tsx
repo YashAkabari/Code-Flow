@@ -2,22 +2,78 @@ import { useAppContext } from "@/context/AppContext"
 import { useSocket } from "@/context/SocketContext"
 import useWindowDimensions from "@/hooks/useWindowDimensions"
 import { SocketEvent } from "@/types/socket"
-import { useCallback, useEffect } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { HistoryEntry, RecordsDiff, TLRecord, Tldraw, useEditor } from "tldraw"
 import { canUserDrawEffective } from "@/utils/manualPermissions"
+import screenfull from "screenfull"
+import toast from "react-hot-toast"
+import { RiFullscreenExitLine, RiFullscreenLine } from "react-icons/ri"
 
 function DrawingEditor() {
     const { isMobile } = useWindowDimensions()
+    const fullscreenRef = useRef<HTMLDivElement | null>(null)
+    const [isFullscreen, setIsFullscreen] = useState(false)
+
+    useEffect(() => {
+        if (!screenfull.isEnabled) return
+        const onChange = () => setIsFullscreen(screenfull.isFullscreen)
+        screenfull.on("change", onChange)
+        onChange()
+        return () => {
+            screenfull.off("change", onChange)
+        }
+    }, [])
+
+    const toggleFullscreen = useCallback(() => {
+        const el = fullscreenRef.current
+        if (!el) return
+
+        if (screenfull.isEnabled) {
+            if (screenfull.isFullscreen) {
+                void screenfull.exit().catch(() => toast.error("Failed to exit fullscreen"))
+            } else {
+                void screenfull.request(el).catch(() => toast.error("Fullscreen was blocked by the browser"))
+            }
+            return
+        }
+
+        const anyEl = el as any
+        const anyDoc = document as any
+        try {
+            if (anyDoc.fullscreenElement) {
+                if (typeof anyDoc.exitFullscreen === "function") {
+                    void anyDoc.exitFullscreen()
+                }
+            } else if (typeof anyEl.requestFullscreen === "function") {
+                void anyEl.requestFullscreen()
+            } else {
+                toast.error("Fullscreen is not supported in this browser")
+            }
+        } catch {
+            toast.error("Fullscreen was blocked by the browser")
+        }
+    }, [])
 
     return (
-        <Tldraw
-            inferDarkMode
-            forceMobile={isMobile}
-            defaultName="Editor"
-            className="z-0"
-        >
-            <ReachEditor />
-        </Tldraw>
+        <div ref={fullscreenRef} className="relative h-full w-full min-h-0 overflow-hidden">
+            <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="absolute bottom-0 right-11 z-20 flex h-10 w-10 items-center justify-center rounded-md bg-transparent text-gray-200 outline-none hover:bg-darkHover hover:text-white max-sm:bottom-auto max-sm:right-2 max-sm:top-2 max-sm:h-9 max-sm:w-9"
+                aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+            >
+                {isFullscreen ? (
+                    <RiFullscreenExitLine size={isMobile ? 16 : 18} />
+                ) : (
+                    <RiFullscreenLine size={isMobile ? 16 : 18} />
+                )}
+            </button>
+
+            <Tldraw inferDarkMode forceMobile={isMobile} defaultName="Editor" className="z-0">
+                <ReachEditor />
+            </Tldraw>
+        </div>
     )
 }
 
