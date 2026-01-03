@@ -73,7 +73,7 @@ function FileStructureView() {
                 <h2>Files</h2>
                 <div className="flex items-center gap-2">
                     {showHelperText && (
-						<span className="hidden text-xs text-gray-400 md:inline">Only host and admins can modify files</span>
+                        null
 					)}
                     <button
                         className="rounded-md px-1 hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"

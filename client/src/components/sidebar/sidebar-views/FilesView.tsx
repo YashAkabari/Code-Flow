@@ -201,7 +201,7 @@ function FilesView() {
                     className="mt-2 flex w-full justify-start rounded-md p-2 transition-all hover:bg-darkHover"
                     onClick={handleOpenDirectory}
                     disabled={isLoading || !canWrite}
-                    title={!canWrite ? "Only host and admins can modify files" : "Open File/Folder"}
+                    title="Open File/Folder"
                 >
                     <TbFileUpload className="mr-2" size={24} />
                     {isLoading ? "Loading..." : "Open File/Folder"}

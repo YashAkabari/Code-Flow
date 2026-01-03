@@ -56,12 +56,8 @@ function ChatList() {
                 const prevLabel = prev ? formatSeparatorDate(prev.timestamp) : null
                 const curLabel = formatSeparatorDate(message.timestamp)
 
-                const now = Date.now()
-                const msgTime = new Date(message.timestamp).getTime()
-                const isVeryRecent = isNaN(msgTime) ? false : now - msgTime < 3000 // 3s
-                // Always show separator for the first message; for others, suppress
-                // if the message is very recent to avoid a quick flicker on optimistic send
-                if (index === 0 || (!isVeryRecent && curLabel !== prevLabel)) {
+                // Always show separator for the first message, and whenever the day label changes.
+                if (index === 0 || curLabel !== prevLabel) {
                     acc.push(
                         <div key={`sep-${index}`} className="my-3 flex items-center justify-center">
                             <div className="px-3 py-1 rounded-full bg-gray-200 text-gray-700 text-xs">{curLabel}</div>
