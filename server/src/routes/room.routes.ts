@@ -263,9 +263,10 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 
 router.patch("/rooms/:roomId/members/:userId/permissions", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
 	const { roomId, userId } = req.params
-	const body = (req.body as { chatPermission?: unknown; filePermission?: unknown; drawingPermission?: unknown } | null) ?? null
+	const body = (req.body as { chatPermission?: unknown; filePermission?: unknown; fileManagePermission?: unknown; drawingPermission?: unknown } | null) ?? null
 	const chatPermission = body?.chatPermission
 	const filePermission = body?.filePermission
+	const fileManagePermission = body?.fileManagePermission
 	const drawingPermission = body?.drawingPermission
 
 	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
@@ -279,10 +280,13 @@ router.patch("/rooms/:roomId/members/:userId/permissions", requireJwtAuth, async
 	if (filePermission !== undefined && !isManualPermission(filePermission)) {
 		return res.status(400).json({ error: "invalid_file_permission" })
 	}
+	if (fileManagePermission !== undefined && !isManualPermission(fileManagePermission)) {
+		return res.status(400).json({ error: "invalid_file_manage_permission" })
+	}
 	if (drawingPermission !== undefined && !isManualPermission(drawingPermission)) {
 		return res.status(400).json({ error: "invalid_drawing_permission" })
 	}
-	if (chatPermission === undefined && filePermission === undefined && drawingPermission === undefined) {
+	if (chatPermission === undefined && filePermission === undefined && fileManagePermission === undefined && drawingPermission === undefined) {
 		return res.status(400).json({ error: "no_changes" })
 	}
 
@@ -299,6 +303,9 @@ router.patch("/rooms/:roomId/members/:userId/permissions", requireJwtAuth, async
 	}
 	if (filePermission !== undefined) {
 		targetMember.filePermission = filePermission as ManualPermission
+	}
+	if (fileManagePermission !== undefined) {
+		;(targetMember as unknown as { fileManagePermission: ManualPermission }).fileManagePermission = fileManagePermission as ManualPermission
 	}
 	if (drawingPermission !== undefined) {
 		targetMember.drawingPermission = drawingPermission as ManualPermission

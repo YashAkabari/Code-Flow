@@ -15,6 +15,7 @@ export type RoomMember = {
 	online?: boolean
 	chatPermission?: ManualPermission
 	filePermission?: ManualPermission
+	fileManagePermission?: ManualPermission
 	drawingPermission?: ManualPermission
 }
 

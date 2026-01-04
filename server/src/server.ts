@@ -209,6 +209,17 @@ io.on("connection", (socket) => {
 		return canWriteFileEffective(role, fileMode, manual)
 	}
 
+	const canManageFilesForUser = async (roomId: string, userId: string, fallbackRole: RoomRole) => {
+		const member = await RoomMember.findOne({ roomId, userId }).lean()
+		const role = (((member?.role as RoomRole) ?? fallbackRole) ?? RoomRole.USER) as RoomRole
+		const manual =
+			(member as unknown as { fileManagePermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.fileManagePermission ?? "INHERIT"
+
+		if (role === RoomRole.OWNER) return true
+		if (role === RoomRole.ADMIN) return manual !== "DENY" // default ON for admins; owner can set DENY
+		return manual === "ALLOW" // default OFF for users; admin/owner can set ALLOW
+	}
+
 	// Handle drawing actions
 	const canUseDrawingForUser = async (roomId: string, userId: string, fallbackRole: RoomRole, drawingMode: "ALL" | "HOST_ONLY") => {
 		const member = await RoomMember.findOne({ roomId, userId }).lean()
@@ -320,9 +331,8 @@ io.on("connection", (socket) => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
-			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
-			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
+			if (!(await canManageFilesForUser(roomId, user.userId, role))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_RENAMED, {
 				fileId,
 				newName,
@@ -335,9 +345,8 @@ io.on("connection", (socket) => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
-			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
-			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
+			if (!(await canManageFilesForUser(roomId, user.userId, role))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId })
 		})()
 	})

@@ -16,6 +16,7 @@ export type RoomMemberState = {
 	online: boolean
 	chatPermission?: "ALLOW" | "DENY" | "INHERIT"
 	filePermission?: "ALLOW" | "DENY" | "INHERIT"
+	fileManagePermission?: "ALLOW" | "DENY" | "INHERIT"
 	drawingPermission?: "ALLOW" | "DENY" | "INHERIT"
 }
 
@@ -53,6 +54,7 @@ export const buildRoomState = async (roomId: string): Promise<RoomState> => {
 			online: online.has(userId),
 			chatPermission: (m as unknown as { chatPermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.chatPermission,
 			filePermission: (m as unknown as { filePermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.filePermission,
+			fileManagePermission: (m as unknown as { fileManagePermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.fileManagePermission,
 			drawingPermission: (m as unknown as { drawingPermission?: "ALLOW" | "DENY" | "INHERIT" } | null)?.drawingPermission,
 		}
 	})

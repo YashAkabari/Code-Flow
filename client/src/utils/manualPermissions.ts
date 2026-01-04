@@ -66,3 +66,19 @@ export const canUserDrawEffective = (
 	if (manual === "DENY") return false
 	return canDrawByRoomMode(role, room.drawingMode)
 }
+
+// Rename/delete (file management):
+// - OWNER: always allowed
+// - ADMIN: allowed by default; can be blocked by manual DENY (set by OWNER)
+// - USER: blocked by default; can be allowed by manual ALLOW (set by OWNER/ADMIN)
+export const canUserManageFilesEffective = (
+	_room: RoomState | null | undefined,
+	member: RoomMember | null | undefined,
+	fallbackRole: RoomRole,
+): boolean => {
+	const role = (member?.role ?? fallbackRole ?? "USER") as RoomRole
+	const manual = normalize((member as unknown as { fileManagePermission?: ManualPermission } | null)?.fileManagePermission)
+	if (role === "OWNER") return true
+	if (role === "ADMIN") return manual !== "DENY"
+	return manual === "ALLOW"
+}

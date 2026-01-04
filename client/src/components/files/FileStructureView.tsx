@@ -20,7 +20,7 @@ import {
 } from "react-icons/ri"
 import RenameView from "./RenameView"
 import useResponsive from "@/hooks/useResponsive"
-import { canUserWriteFilesEffective } from "@/utils/manualPermissions"
+import { canUserManageFilesEffective, canUserWriteFilesEffective } from "@/utils/manualPermissions"
 import { loadRoomAuth } from "@/utils/roomAuth"
 
 function FileStructureView() {
@@ -36,6 +36,7 @@ function FileStructureView() {
     const selfMember = room?.members.find((m) => m.id === selfId)
     const myRole = (selfMember?.role || currentUser.role || "USER") as any
     const canWrite = canUserWriteFilesEffective(room as any, selfMember as any, myRole)
+    const canManageFiles = canUserManageFilesEffective(room as any, selfMember as any, myRole)
     const showHelperText = fileMode === "HOST_ONLY" && !canWrite
 
     const handleClickOutside = (e: MouseEvent) => {
@@ -116,6 +117,7 @@ function FileStructureView() {
                             key={item.id}
                             item={item}
                             setSelectedDirId={setSelectedDirId}
+                            canManageFiles={canManageFiles}
                         />
                     ))}
             </div>
@@ -126,9 +128,11 @@ function FileStructureView() {
 function Directory({
     item,
     setSelectedDirId,
+    canManageFiles,
 }: {
     item: FileSystemItem
     setSelectedDirId: (id: Id) => void
+    canManageFiles: boolean
 }) {
     const [isEditing, setEditing] = useState<boolean>(false)
     const dirRef = useRef<HTMLDivElement | null>(null)
@@ -182,7 +186,13 @@ function Directory({
     }, [])
 
     if (item.type === "file") {
-        return <File item={item} setSelectedDirId={setSelectedDirId} />
+        return (
+            <File
+                item={item}
+                setSelectedDirId={setSelectedDirId}
+                canManageFiles={canManageFiles}
+            />
+        )
     }
 
     return (
@@ -226,6 +236,7 @@ function Directory({
                             key={item.id}
                             item={item}
                             setSelectedDirId={setSelectedDirId}
+                            canManageFiles={canManageFiles}
                         />
                     ))}
             </div>
@@ -246,9 +257,11 @@ function Directory({
 const File = ({
     item,
     setSelectedDirId,
+    canManageFiles,
 }: {
     item: FileSystemItem
     setSelectedDirId: (id: Id) => void
+    canManageFiles: boolean
 }) => {
     const { deleteFile, openFile } = useFileSystem()
     const [isEditing, setEditing] = useState<boolean>(false)
@@ -275,6 +288,7 @@ const File = ({
 
     const handleRenameFile = (e: MouseEvent) => {
         e.stopPropagation()
+        if (!canManageFiles) return
         setEditing(true)
         setMenuOpen(false)
     }
@@ -282,6 +296,7 @@ const File = ({
     const handleDeleteFile = (e: MouseEvent, id: Id) => {
         e.stopPropagation()
         setMenuOpen(false)
+        if (!canManageFiles) return
         const isConfirmed = confirm(`Are you sure you want to delete file?`)
         if (isConfirmed) {
             deleteFile(id)
@@ -299,6 +314,7 @@ const File = ({
         const handleF2 = (e: KeyboardEvent) => {
             e.stopPropagation()
             if (e.key === "F2") {
+                if (!canManageFiles) return
                 setEditing(true)
             }
         }
@@ -345,6 +361,7 @@ const File = ({
                     id={item.id}
                     handleRenameFile={handleRenameFile}
                     handleDeleteFile={handleDeleteFile}
+                    canManageFiles={canManageFiles}
                 />
             )}
         </div>
@@ -357,12 +374,14 @@ const FileMenu = ({
     id,
     handleRenameFile,
     handleDeleteFile,
+    canManageFiles,
 }: {
     top: number
     left: number
     id: Id
     handleRenameFile: (e: MouseEvent) => void
     handleDeleteFile: (e: MouseEvent, id: Id) => void
+    canManageFiles: boolean
 }) => {
     return (
         <div
@@ -374,14 +393,16 @@ const FileMenu = ({
         >
             <button
                 onClick={handleRenameFile}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1 hover:bg-darkHover"
+                disabled={!canManageFiles}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1 hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
             >
                 <PiPencilSimpleFill size={18} />
                 Rename
             </button>
             <button
                 onClick={(e) => handleDeleteFile(e, id)}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-danger hover:bg-darkHover"
+                disabled={!canManageFiles}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-danger hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
             >
                 <MdDelete size={20} />
                 Delete

@@ -31,6 +31,7 @@ export type RoomState = {
 		online?: boolean
 		chatPermission?: ManualPermission
 		filePermission?: ManualPermission
+		fileManagePermission?: ManualPermission
 		drawingPermission?: ManualPermission
 	}>
 }
@@ -77,7 +78,7 @@ export const updateDrawingMode = async (roomId: string, drawingMode: DrawingMode
 export const updateMemberPermissions = async (
 	roomId: string,
 	userId: string,
-	permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission; drawingPermission?: ManualPermission },
+	permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission; fileManagePermission?: ManualPermission; drawingPermission?: ManualPermission },
 	token: string,
 ): Promise<RoomState> => {
 	const res = await fetch(

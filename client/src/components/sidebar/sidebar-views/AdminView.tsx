@@ -54,7 +54,7 @@ function AdminView() {
 
 	const onUpdateMemberPermissions = async (
 		targetUserId: string,
-		permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission; drawingPermission?: ManualPermission },
+		permissions: { chatPermission?: ManualPermission; filePermission?: ManualPermission; fileManagePermission?: ManualPermission; drawingPermission?: ManualPermission },
 	) => {
 		if (!roomId || !token) return
 		setMemberBusy(targetUserId, true)
@@ -310,6 +310,7 @@ function AdminView() {
 							const isMemberBusy = !!memberLoading[m.id]
 							const chatPerm = getManual(m.chatPermission)
 							const filePerm = getManual(m.filePermission)
+							const fileManagePerm = getManual((m as unknown as { fileManagePermission?: ManualPermission } | null)?.fileManagePermission)
 													const drawingPerm = getManual((m as unknown as { drawingPermission?: ManualPermission } | null)?.drawingPermission)
 
 							return (
@@ -439,6 +440,37 @@ function AdminView() {
 											>
 												<span>Inherit room setting</span>
 												{filePerm === "INHERIT" && <MdCheck size={16} />}
+											</button>
+
+											<div className="my-2 h-px w-full bg-darkHover" />
+
+											<p className="px-2 pb-1 text-xs font-semibold text-gray-300">File Rename/Delete</p>
+											<button
+												className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+												disabled={!canEditTarget || isMemberBusy}
+												onClick={() => void onUpdateMemberPermissions(m.id, { fileManagePermission: "ALLOW" })}
+												aria-label="Allow file rename/delete"
+											>
+												<span>Allow rename/delete</span>
+												{fileManagePerm === "ALLOW" && <MdCheck size={16} />}
+											</button>
+											<button
+												className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+												disabled={!canEditTarget || isMemberBusy}
+												onClick={() => void onUpdateMemberPermissions(m.id, { fileManagePermission: "DENY" })}
+												aria-label="Deny file rename/delete"
+											>
+												<span>Deny rename/delete</span>
+												{fileManagePerm === "DENY" && <MdCheck size={16} />}
+											</button>
+											<button
+												className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs hover:bg-darkHover disabled:cursor-not-allowed disabled:opacity-50"
+												disabled={!canEditTarget || isMemberBusy}
+												onClick={() => void onUpdateMemberPermissions(m.id, { fileManagePermission: "INHERIT" })}
+												aria-label="Inherit file rename/delete permission"
+											>
+												<span>Inherit (users default off; admins default on)</span>
+												{fileManagePerm === "INHERIT" && <MdCheck size={16} />}
 											</button>
 
 															<div className="my-2 h-px w-full bg-darkHover" />
