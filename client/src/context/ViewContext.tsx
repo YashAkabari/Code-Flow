@@ -7,7 +7,7 @@ import UsersView from "@/components/sidebar/sidebar-views/UsersView"
 import AdminView from "@/components/sidebar/sidebar-views/AdminView"
 import useWindowDimensions from "@/hooks/useWindowDimensions"
 import { VIEWS, ViewContext as ViewContextType } from "@/types/view"
-import { ReactNode, createContext, useContext, useState } from "react"
+import { ReactNode, createContext, useContext, useEffect, useState } from "react"
 import { IoSettingsOutline } from "react-icons/io5"
 import { LuFiles, LuSparkles } from "react-icons/lu"
 import { PiChats, PiPlay, PiUsers } from "react-icons/pi"
@@ -24,9 +24,9 @@ export const useViews = (): ViewContextType => {
 }
 
 function ViewContextProvider({ children }: { children: ReactNode }) {
-    const { isMobile } = useWindowDimensions()
+    const { width } = useWindowDimensions()
     const [activeView, setActiveView] = useState<VIEWS>(VIEWS.FILES)
-    const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(!isMobile)
+    const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(width >= 1024)
     const [viewComponents] = useState({
         [VIEWS.FILES]: <FilesView />,
         [VIEWS.CLIENTS]: <UsersView />,
@@ -45,6 +45,13 @@ function ViewContextProvider({ children }: { children: ReactNode }) {
         [VIEWS.COPILOT]: <LuSparkles size={28} />,
         [VIEWS.RUN]: <PiPlay size={28} />,
     })
+
+    // Keep desktop behavior: sidebar must stay visible on >=1024px.
+    useEffect(() => {
+        if (width >= 1024) {
+            setIsSidebarOpen(true)
+        }
+    }, [width])
 
     return (
         <ViewContext.Provider

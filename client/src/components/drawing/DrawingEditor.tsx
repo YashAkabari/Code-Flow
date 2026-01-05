@@ -1,5 +1,6 @@
 import { useAppContext } from "@/context/AppContext"
 import { useSocket } from "@/context/SocketContext"
+import { useViews } from "@/context/ViewContext"
 import useWindowDimensions from "@/hooks/useWindowDimensions"
 import { SocketEvent } from "@/types/socket"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -8,9 +9,11 @@ import { canUserDrawEffective } from "@/utils/manualPermissions"
 import screenfull from "screenfull"
 import toast from "react-hot-toast"
 import { RiFullscreenExitLine, RiFullscreenLine } from "react-icons/ri"
+import { HiOutlineMenuAlt2 } from "react-icons/hi"
 
 function DrawingEditor() {
     const { isMobile } = useWindowDimensions()
+    const { isSidebarOpen, setIsSidebarOpen } = useViews()
     const fullscreenRef = useRef<HTMLDivElement | null>(null)
     const [isFullscreen, setIsFullscreen] = useState(false)
 
@@ -56,6 +59,16 @@ function DrawingEditor() {
 
     return (
         <div ref={fullscreenRef} className="relative h-full w-full min-h-0 overflow-hidden">
+            <button
+                type="button"
+                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                className="absolute left-2 top-2 z-20 flex h-9 w-9 items-center justify-center rounded-md bg-transparent text-gray-200 outline-none hover:bg-darkHover hover:text-white lg:hidden"
+                aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+                title={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+            >
+                <HiOutlineMenuAlt2 size={18} />
+            </button>
+
             <button
                 type="button"
                 onClick={toggleFullscreen}

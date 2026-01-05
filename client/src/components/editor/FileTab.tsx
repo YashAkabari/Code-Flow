@@ -1,4 +1,5 @@
 import { useFileSystem } from "@/context/FileContext"
+import { useViews } from "@/context/ViewContext"
 import { getIconClassName } from "@/utils/getIconClassName"
 import { Icon } from "@iconify/react"
 import { IoClose } from "react-icons/io5"
@@ -8,6 +9,7 @@ import customMapping from "@/utils/customMapping"
 import { useSettings } from "@/context/SettingContext"
 import langMap from "lang-map"
 import { RiFullscreenExitLine, RiFullscreenLine } from "react-icons/ri"
+import { HiOutlineMenuAlt2 } from "react-icons/hi"
 
 type FileTabProps = {
     onToggleFullscreen?: () => void
@@ -15,6 +17,7 @@ type FileTabProps = {
 }
 
 function FileTab({ onToggleFullscreen, isFullscreen }: FileTabProps) {
+    const { isSidebarOpen, setIsSidebarOpen } = useViews()
     const {
         openFiles,
         closeFile,
@@ -75,6 +78,16 @@ function FileTab({ onToggleFullscreen, isFullscreen }: FileTabProps) {
 
     return (
         <div className="flex h-[50px] w-full select-none items-center gap-2 p-2 pb-0">
+            <button
+                type="button"
+                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                className="shrink-0 rounded-md p-2 text-white outline-none hover:bg-darkHover lg:hidden"
+                aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+                title={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+            >
+                <HiOutlineMenuAlt2 size={20} />
+            </button>
+
             <div className="flex flex-1 gap-2 overflow-x-auto" ref={fileTabRef}>
                 {openFiles.map((file) => (
                     <span

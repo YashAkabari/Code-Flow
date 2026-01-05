@@ -9,6 +9,16 @@ function SplitterComponent({ children }: { children: ReactNode }) {
     const { isMobile, width } = useWindowDimensions()
     const { setItem, getItem } = useLocalStorage()
 
+    // On mobile, avoid react-split to prevent fixed-position UI (mobile bottom bar)
+    // from being clipped by transformed containers.
+    if (isMobile) {
+        return (
+            <div className="relative flex h-screen min-h-screen max-w-full items-center justify-center overflow-hidden">
+                {children}
+            </div>
+        )
+    }
+
     const getGutter = () => {
         const gutter = document.createElement("div")
         gutter.className = "h-full cursor-e-resizer hidden md:block"
@@ -17,7 +27,6 @@ function SplitterComponent({ children }: { children: ReactNode }) {
     }
 
     const getSizes = () => {
-        if (isMobile) return [0, width]
         const savedSizes = getItem("editorSizes")
         let sizes = [35, 65]
         if (savedSizes) {
@@ -27,12 +36,10 @@ function SplitterComponent({ children }: { children: ReactNode }) {
     }
 
     const getMinSizes = () => {
-        if (isMobile) return [0, width]
         return isSidebarOpen ? [350, 350] : [50, 0]
     }
 
     const getMaxSizes = () => {
-        if (isMobile) return [0, Infinity]
         return isSidebarOpen ? [Infinity, Infinity] : [0, Infinity]
     }
 
@@ -42,7 +49,7 @@ function SplitterComponent({ children }: { children: ReactNode }) {
 
     const getGutterStyle = () => ({
         width: "7px",
-        display: isSidebarOpen && !isMobile ? "block" : "none",
+        display: isSidebarOpen ? "block" : "none",
     })
 
     return (

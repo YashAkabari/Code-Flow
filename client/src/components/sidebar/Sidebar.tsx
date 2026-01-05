@@ -31,6 +31,19 @@ function Sidebar() {
     const [showTooltip, setShowTooltip] = useState(true)
 
     useEffect(() => {
+        if (!isMobile || !isSidebarOpen) return
+
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                setIsSidebarOpen(false)
+            }
+        }
+
+        window.addEventListener("keydown", onKeyDown)
+        return () => window.removeEventListener("keydown", onKeyDown)
+    }, [isMobile, isSidebarOpen, setIsSidebarOpen])
+
+    useEffect(() => {
         const canSeeAdmin = currentUser.role === "ADMIN" || currentUser.role === "OWNER"
         if (!canSeeAdmin && activeView === VIEWS.ADMIN) {
             setActiveView(VIEWS.FILES)
@@ -55,11 +68,13 @@ function Sidebar() {
         }
     }
 
+    const overlayBottomClass = minHeightReached ? "bottom-0" : "bottom-[50px]"
+
     return (
         <aside className="flex w-full md:h-full md:max-h-full md:min-h-full md:w-auto">
             <div
                 className={cn(
-                    "fixed bottom-0 left-0 z-50 flex h-[50px] w-full gap-4 self-end overflow-hidden border-t border-darkHover bg-dark p-2 md:static md:h-full md:w-[50px] md:min-w-[50px] md:flex-col md:border-r md:border-t-0 md:p-2 md:pt-4",
+                    "fixed bottom-0 left-0 z-50 flex h-[50px] w-full flex-nowrap gap-2 self-end overflow-x-auto overflow-y-hidden border-t border-darkHover bg-dark p-2 md:static md:h-full md:w-[50px] md:min-w-[50px] md:flex-col md:border-r md:border-t-0 md:gap-4 md:overflow-hidden md:p-2 md:pt-4",
                     {
                         hidden: minHeightReached,
                     },
@@ -131,12 +146,43 @@ function Sidebar() {
                     )}
                 </div>
             </div>
+
+            {/* Tablet/Desktop sidebar content (keeps existing behavior) */}
             <div
-                className="absolute left-0 top-0 z-20 w-full flex-col bg-dark md:static md:min-w-[300px]"
+                className="absolute left-0 top-0 z-20 hidden h-full w-full flex-col overflow-y-auto bg-dark md:static md:flex md:min-w-[300px]"
                 style={isSidebarOpen ? {} : { display: "none" }}
             >
-                {/* Render the active view component */}
                 {viewComponents[activeView]}
+            </div>
+
+            {/* Mobile overlay drawer */}
+            <div className="md:hidden">
+                <div
+                    className={cn(
+                        `fixed left-0 right-0 top-0 ${overlayBottomClass} z-[55] bg-black/40 transition-opacity duration-200`,
+                        {
+                            "pointer-events-none opacity-0": !isSidebarOpen,
+                            "pointer-events-auto opacity-100": isSidebarOpen,
+                        },
+                    )}
+                    onClick={() => setIsSidebarOpen(false)}
+                    aria-hidden="true"
+                />
+
+                <div
+                    className={cn(
+                        `fixed left-0 top-0 ${overlayBottomClass} z-[60] w-[85vw] max-w-[360px] overflow-y-auto border-r border-darkHover bg-dark transition-transform duration-200 ease-out`,
+                        {
+                            "-translate-x-full": !isSidebarOpen,
+                            "translate-x-0": isSidebarOpen,
+                        },
+                    )}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Sidebar"
+                >
+                    {viewComponents[activeView]}
+                </div>
             </div>
         </aside>
     )
