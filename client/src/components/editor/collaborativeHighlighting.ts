@@ -30,13 +30,17 @@ function getUserColor(username: string): string {
 
 // Cursor widget class
 class CursorWidget extends WidgetType {
-    constructor(private user: RemoteUser) {
+    constructor(
+        private user: RemoteUser,
+        private labelPlacement: "above" | "below" = "above",
+    ) {
         super()
     }
 
     eq(other: CursorWidget) {
         return this.user.username === other.user.username &&
-               this.user.typing === other.user.typing
+               this.user.typing === other.user.typing &&
+               this.labelPlacement === other.labelPlacement
     }
 
     toDOM() {
@@ -58,9 +62,11 @@ class CursorWidget extends WidgetType {
         const label = document.createElement("span")
         label.className = "cm-remote-cursor-label"
         label.textContent = this.user.username
+
+        const labelTop = this.labelPlacement === "below" ? "1.4em" : "-20px"
         label.style.cssText = `
             position: absolute;
-            top: -20px;
+            top: ${labelTop};
             left: 0;
             background-color: ${color};
             color: white;
@@ -81,9 +87,13 @@ class CursorWidget extends WidgetType {
 }
 
 // Create cursor decoration
-function createCursorDecoration(user: RemoteUser, pos: number) {
+function createCursorDecoration(
+    user: RemoteUser,
+    pos: number,
+    labelPlacement: "above" | "below" = "above",
+) {
     return Decoration.widget({
-        widget: new CursorWidget(user),
+        widget: new CursorWidget(user, labelPlacement),
         side: 1,
     }).range(pos)
 }
@@ -139,7 +149,9 @@ export const remoteUsersField = StateField.define<DecorationSet>({
                     // Add cursor decoration
                     if (user.cursorPosition >= 0) {
                         const cursorPos = Math.min(user.cursorPosition, tr.newDoc.length)
-                        newDecorations.push(createCursorDecoration(user, cursorPos))
+                        const lineNumber = tr.state.doc.lineAt(cursorPos).number
+                        const labelPlacement: "above" | "below" = lineNumber <= 1 ? "below" : "above"
+                        newDecorations.push(createCursorDecoration(user, cursorPos, labelPlacement))
                     }
                 }
 

@@ -14,7 +14,7 @@ interface RemoteUser extends User {
     status: USER_CONNECTION_STATUS
     cursorPosition: number
     typing: boolean
-    currentFile: string
+    currentFile: string | null
     socketId: string
     selectionStart?: number
     selectionEnd?: number

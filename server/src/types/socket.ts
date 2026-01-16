@@ -35,6 +35,7 @@ enum SocketEvent {
 	TYPING_START = "typing-start",
 	TYPING_PAUSE = "typing-pause",
 	CURSOR_MOVE = "cursor-move",
+	ACTIVE_FILE_CHANGED = "active-file-changed",
 	USERNAME_EXISTS = "username-exists",
 	REQUEST_DRAWING = "request-drawing",
 	SYNC_DRAWING = "sync-drawing",

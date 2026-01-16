@@ -85,6 +85,15 @@ function FileContextProvider({ children }: { children: ReactNode }) {
         }
     }, [fileStructure, openFiles, activeFile, currentUser?.roomId])
 
+    // Notify others which file we are currently viewing/editing.
+    // This is used to scope remote cursors to the active file.
+    useEffect(() => {
+        if (!socket?.connected) return
+        socket.emit(SocketEvent.ACTIVE_FILE_CHANGED, {
+            fileId: activeFile?.id ?? null,
+        })
+    }, [activeFile?.id, socket])
+
     // Function to toggle the isOpen property of a directory (Directory Open/Close)
     const toggleDirectory = (dirId: Id) => {
         const toggleDir = (directory: FileSystemItem): FileSystemItem => {

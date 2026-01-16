@@ -75,6 +75,7 @@ function useUserActivity() {
         socket.on(SocketEvent.TYPING_START, handleUserTyping)
         socket.on(SocketEvent.TYPING_PAUSE, handleUserTyping)
         socket.on(SocketEvent.CURSOR_MOVE, handleUserTyping)
+        socket.on(SocketEvent.ACTIVE_FILE_CHANGED, handleUserTyping)
 
         return () => {
             document.removeEventListener(
@@ -87,6 +88,7 @@ function useUserActivity() {
             socket.off(SocketEvent.TYPING_START)
             socket.off(SocketEvent.TYPING_PAUSE)
             socket.off(SocketEvent.CURSOR_MOVE)
+            socket.off(SocketEvent.ACTIVE_FILE_CHANGED)
         }
     }, [
         socket,

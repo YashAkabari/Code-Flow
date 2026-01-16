@@ -483,7 +483,7 @@ io.on("connection", (socket) => {
 	})
 
 	// Handle cursor position and selection
-	socket.on(SocketEvent.TYPING_START, ({ cursorPosition, selectionStart, selectionEnd }) => {
+	socket.on(SocketEvent.TYPING_START, ({ cursorPosition, selectionStart, selectionEnd, fileId }) => {
 		;(async () => {
 			const existing = userModel.getUserBySocketId(socket.id)
 			if (!existing?.roomId) return
@@ -497,6 +497,7 @@ io.on("connection", (socket) => {
 				cursorPosition,
 				selectionStart,
 				selectionEnd,
+				currentFile: typeof fileId === "string" ? fileId : null,
 			})
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
@@ -521,7 +522,7 @@ io.on("connection", (socket) => {
 	})
 
 	// Handle cursor movement without typing
-	socket.on(SocketEvent.CURSOR_MOVE, ({ cursorPosition, selectionStart, selectionEnd }) => {
+	socket.on(SocketEvent.CURSOR_MOVE, ({ cursorPosition, selectionStart, selectionEnd, fileId }) => {
 		;(async () => {
 			const existing = userModel.getUserBySocketId(socket.id)
 			if (!existing?.roomId) return
@@ -534,10 +535,30 @@ io.on("connection", (socket) => {
 				cursorPosition,
 				selectionStart,
 				selectionEnd,
+				currentFile: typeof fileId === "string" ? fileId : null,
 			})
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			socket.broadcast.to(roomId).emit(SocketEvent.CURSOR_MOVE, { user })
+		})()
+	})
+
+	// Track which file a user is currently viewing, even if they don't move the cursor.
+	socket.on(SocketEvent.ACTIVE_FILE_CHANGED, ({ fileId }) => {
+		;(async () => {
+			const existing = userModel.getUserBySocketId(socket.id)
+			if (!existing?.roomId) return
+			const roomId = existing.roomId
+			const fileMode = await getRoomFileMode(roomId)
+			const role = (existing.role ?? RoomRole.USER) as RoomRole
+			if (!canWriteFile(role, fileMode)) return
+
+			userModel.updateUser(socket.id, {
+				currentFile: typeof fileId === "string" ? fileId : null,
+			})
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			socket.broadcast.to(roomId).emit(SocketEvent.ACTIVE_FILE_CHANGED, { user })
 		})()
 	})
 

@@ -29,14 +29,21 @@ function Editor() {
     const [timeOut, setTimeOut] = useState(setTimeout(() => {}, 0))
     const filteredUsers = useMemo(() => {
         const others = users.filter((u) => u.username !== currentUser.username)
-        if (!room?.fileMode) return others
+
+        // Only show remote cursors/selections for users in the same active file.
+        const sameFile = activeFile?.id
+            ? others.filter((u) => (u as any).currentFile === activeFile.id)
+            : []
+
+        if (!room?.fileMode) return sameFile
+
         const membersById = new Map((room?.members || []).map((m) => [m.id, m]))
-        return others.filter((u) => {
+        return sameFile.filter((u) => {
             const member = membersById.get((u as any).userId)
             const role = ((member?.role || (u as any).role || "USER") as any)
             return canUserWriteFilesEffective(room as any, member as any, role)
         })
-    }, [users, currentUser.username, room?.fileMode, room?.members])
+    }, [users, currentUser.username, room?.fileMode, room?.members, activeFile?.id])
     const [extensions, setExtensions] = useState<Extension[]>([])
     const editorRef = useRef<any>(null)
     const [lastCursorPosition, setLastCursorPosition] = useState<number>(0)
@@ -68,7 +75,8 @@ function Editor() {
         socket.emit(SocketEvent.TYPING_START, {
             cursorPosition,
             selectionStart,
-            selectionEnd
+            selectionEnd,
+            fileId: activeFile.id,
         })
         socket.emit(SocketEvent.FILE_UPDATED, {
             fileId: activeFile.id,
@@ -111,11 +119,12 @@ function Editor() {
                 socket.emit(SocketEvent.CURSOR_MOVE, {
                     cursorPosition,
                     selectionStart,
-                    selectionEnd
+                    selectionEnd,
+                    fileId: activeFile?.id ?? null,
                 })
             }, 100) // 100ms debounce
         }
-    }, [canEdit, lastCursorPosition, lastSelection, socket])
+    }, [canEdit, lastCursorPosition, lastSelection, socket, activeFile?.id])
 
     // Listen wheel event to zoom in/out and prevent page reload
     usePageEvents()

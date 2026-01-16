@@ -119,8 +119,14 @@ export function initSocket(io: Server) {
         })
 
         // Cursor / typing
-        socket.on(SocketEvent.TYPING_START, ({ cursorPosition, selectionStart, selectionEnd }) => {
-            userModel.updateUser(socket.id, { typing: true, cursorPosition, selectionStart, selectionEnd })
+        socket.on(SocketEvent.TYPING_START, ({ cursorPosition, selectionStart, selectionEnd, fileId }) => {
+            userModel.updateUser(socket.id, {
+                typing: true,
+                cursorPosition,
+                selectionStart,
+                selectionEnd,
+                currentFile: typeof fileId === "string" ? fileId : null,
+            })
             const user = userModel.getUserBySocketId(socket.id)
             if (!user) return
             const roomId = user.roomId
@@ -135,12 +141,25 @@ export function initSocket(io: Server) {
             socket.broadcast.to(roomId).emit(SocketEvent.TYPING_PAUSE, { user })
         })
 
-        socket.on(SocketEvent.CURSOR_MOVE, ({ cursorPosition, selectionStart, selectionEnd }) => {
-            userModel.updateUser(socket.id, { cursorPosition, selectionStart, selectionEnd })
+        socket.on(SocketEvent.CURSOR_MOVE, ({ cursorPosition, selectionStart, selectionEnd, fileId }) => {
+            userModel.updateUser(socket.id, {
+                cursorPosition,
+                selectionStart,
+                selectionEnd,
+                currentFile: typeof fileId === "string" ? fileId : null,
+            })
             const user = userModel.getUserBySocketId(socket.id)
             if (!user) return
             const roomId = user.roomId
             socket.broadcast.to(roomId).emit(SocketEvent.CURSOR_MOVE, { user })
+        })
+
+        socket.on(SocketEvent.ACTIVE_FILE_CHANGED, ({ fileId }) => {
+            userModel.updateUser(socket.id, { currentFile: typeof fileId === "string" ? fileId : null })
+            const user = userModel.getUserBySocketId(socket.id)
+            if (!user) return
+            const roomId = user.roomId
+            socket.broadcast.to(roomId).emit(SocketEvent.ACTIVE_FILE_CHANGED, { user })
         })
 
         // Drawing sync
