@@ -64,7 +64,8 @@ function EditorPage() {
 		}
 
         // Fallback: legacy flow (requires navigation state)
-        if (currentUser.username.length > 0) return
+        // If we're navigating to a different room, don't short-circuit just because we already have a username.
+        if (currentUser.username.length > 0 && currentUser.roomId === roomId) return
         if (usernameFromNav === undefined) {
             navigate("/", {
                 state: { roomId },

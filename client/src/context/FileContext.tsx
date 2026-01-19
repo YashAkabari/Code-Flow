@@ -53,6 +53,11 @@ function FileContextProvider({ children }: { children: ReactNode }) {
         openFiles[0],
     )
 
+    const freshInitialStructure = useCallback((): FileSystemItem => {
+        // Avoid sharing/mutating the imported singleton across rooms.
+        return JSON.parse(JSON.stringify(initialFileStructure)) as FileSystemItem
+    }, [])
+
     // load persisted file system for current room (if any)
     useEffect(() => {
         try {
@@ -64,11 +69,17 @@ function FileContextProvider({ children }: { children: ReactNode }) {
                 if (parsed.fileStructure) setFileStructure(parsed.fileStructure)
                 if (Array.isArray(parsed.openFiles)) setOpenFiles(parsed.openFiles)
                 if (parsed.activeFile) setActiveFile(parsed.activeFile)
+            } else {
+                const nextStructure = freshInitialStructure()
+                const nextOpenFiles = nextStructure.children ? nextStructure.children : []
+                setFileStructure(nextStructure)
+                setOpenFiles(nextOpenFiles)
+                setActiveFile(nextOpenFiles[0] ?? null)
             }
         } catch (err) {
             console.warn("failed to load persisted files", err)
         }
-    }, [currentUser?.roomId])
+    }, [currentUser?.roomId, freshInitialStructure])
 
     // persist file system for current room
     useEffect(() => {
