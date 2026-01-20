@@ -21,7 +21,7 @@ import { collaborativeHighlighting, updateRemoteUsers } from "./collaborativeHig
 import { canUserWriteFilesEffective } from "@/utils/manualPermissions"
 import { loadRoomAuth } from "@/utils/roomAuth"
 
-function Editor() {
+function Editor({ readOnly }: { readOnly?: boolean }) {
     const { users, currentUser, room } = useAppContext()
     const { activeFile, setActiveFile } = useFileSystem()
     const { theme, language, fontSize } = useSettings()
@@ -51,12 +51,13 @@ function Editor() {
     const cursorMoveTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
     const canEdit = useMemo(() => {
+        if (readOnly) return false
         if (!room?.fileMode) return true
         const selfId = currentUser.userId || (currentUser.roomId ? loadRoomAuth(currentUser.roomId)?.userId : undefined)
         const selfMember = room?.members.find((m) => m.id === selfId)
         const myRole = (selfMember?.role || currentUser.role || "USER") as any
         return canUserWriteFilesEffective(room as any, selfMember as any, myRole)
-    }, [currentUser.role, currentUser.roomId, currentUser.userId, room?.fileMode, room?.members])
+    }, [currentUser.role, currentUser.roomId, currentUser.userId, room?.fileMode, room?.members, readOnly])
 
     const onCodeChange = (code: string, view: ViewUpdate) => {
         if (!activeFile) return

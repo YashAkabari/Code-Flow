@@ -32,9 +32,25 @@ connectDB()
 
 const app = express()
 
+// Render/other hosts run behind a proxy; this makes req.ip and secure headers correct.
+app.set("trust proxy", 1)
+
 app.use(express.json())
 
-app.use(cors())
+// CORS: allow configuring origins via env for production.
+// - unset => allow all (back-compat)
+// - set to comma-separated list => restrict to those origins
+const corsEnv = (process.env.CORS_ORIGIN || "").trim()
+const allowedOrigins = corsEnv
+	? corsEnv.split(",").map((s) => s.trim()).filter(Boolean)
+	: "*"
+
+app.use(
+	cors({
+		origin: allowedOrigins as any,
+		credentials: false,
+	}),
+)
 
 app.use(express.static(path.join(__dirname, "public"))) // Serve static files
 
@@ -47,7 +63,7 @@ app.use(errorHandler)
 const server = http.createServer(app)
 const io = new Server(server, {
 	cors: {
-		origin: "*",
+		origin: allowedOrigins as any,
 	},
 	maxHttpBufferSize: 1e8,
 	pingTimeout: 60000,
@@ -120,9 +136,27 @@ io.on("connection", (socket) => {
 				// Create/find membership, first member becomes OWNER
 				let member = await RoomMember.findOne({ roomId, userId: dbUserId })
 				if (!member) {
-					const count = await RoomMember.countDocuments({ roomId })
-					const role = count === 0 ? RoomRole.OWNER : RoomRole.USER
-					member = await RoomMember.create({ roomId, userId: dbUserId, role })
+					// Concurrency-safe OWNER assignment:
+					// - Prefer OWNER only if no owner exists.
+					// - DB has a partial unique index ensuring one OWNER per room.
+					const ownerExists = await RoomMember.exists({ roomId, role: RoomRole.OWNER })
+					const desiredRole = ownerExists ? RoomRole.USER : RoomRole.OWNER
+
+					try {
+						member = await RoomMember.create({ roomId, userId: dbUserId, role: desiredRole })
+					} catch (err: any) {
+						// Duplicate key can be either:
+						// - (roomId,userId) unique => another concurrent join for same user
+						// - (roomId,role=OWNER) partial unique => another user became OWNER first
+						if (err?.code === 11000) {
+							member = await RoomMember.findOne({ roomId, userId: dbUserId })
+							if (!member) {
+								member = await RoomMember.create({ roomId, userId: dbUserId, role: RoomRole.USER })
+							}
+						} else {
+							throw err
+						}
+					}
 				}
 				const role = member.role as RoomRole
 

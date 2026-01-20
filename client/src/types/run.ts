@@ -5,6 +5,7 @@ interface Language {
 }
 
 interface RunContext {
+    input: string
     setInput: (input: string) => void
     output: string
     isRunning: boolean

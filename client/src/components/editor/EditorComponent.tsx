@@ -7,7 +7,7 @@ import screenfull from "screenfull"
 import Editor from "./Editor"
 import FileTab from "./FileTab"
 
-function EditorComponent() {
+function EditorComponent({ readOnly }: { readOnly?: boolean }) {
     const { openFiles } = useFileSystem()
     const { minHeightReached } = useResponsive()
     const fullscreenRef = useRef<HTMLElement | null>(null)
@@ -77,9 +77,9 @@ function EditorComponent() {
                 "h-full": !isFullscreen && minHeightReached,
             })}
         >
-            <FileTab onToggleFullscreen={toggleFullscreen} isFullscreen={isFullscreen} />
+            <FileTab onToggleFullscreen={toggleFullscreen} isFullscreen={isFullscreen} readOnly={readOnly} />
             <div className="flex-1 min-h-0">
-                <Editor />
+                <Editor readOnly={readOnly} />
             </div>
         </main>
     )

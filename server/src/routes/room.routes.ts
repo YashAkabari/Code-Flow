@@ -254,7 +254,9 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 
 	currentOwner.role = RoomRole.ADMIN
 	targetMember.role = RoomRole.OWNER
-	await Promise.all([currentOwner.save(), targetMember.save()])
+	// Save sequentially to avoid a brief double-OWNER state (now prevented by a unique index).
+	await currentOwner.save()
+	await targetMember.save()
 
 	const io = getIo(req)
 	const room = await emitRoomUpdated(io, roomId)
@@ -352,7 +354,9 @@ router.post(
 
 		currentOwner.role = RoomRole.ADMIN
 		targetMember.role = RoomRole.OWNER
-		await Promise.all([currentOwner.save(), targetMember.save()])
+		// Save sequentially to avoid a brief double-OWNER state (now prevented by a unique index).
+		await currentOwner.save()
+		await targetMember.save()
 
 		const io = getIo(req)
 		const room = await emitRoomUpdated(io, roomId)

@@ -233,6 +233,29 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         [setUsers],
     )
 
+    // Keep the presence list up to date when new users join after us.
+    // JOIN_ACCEPTED hydrates the initial list, but USER_JOINED is needed for subsequent joins.
+    const handleUserJoined = useCallback(
+        ({ user }: { user: User }) => {
+            setUsers((prev) => {
+                const next = [...prev]
+                const incoming = user as unknown as RemoteUser
+
+                const exists = next.some((u) => {
+                    if (incoming.userId && u.userId) return u.userId === incoming.userId
+                    const a = (u as unknown as RemoteUser).socketId
+                    const b = incoming.socketId
+                    if (a && b) return a === b
+                    return u.username === incoming.username
+                })
+                if (exists) return next
+                next.push(incoming)
+                return next
+            })
+        },
+        [setUsers],
+    )
+
     const handleRequestDrawing = useCallback(
         ({ socketId }: { socketId: SocketId }) => {
             socket.emit(SocketEvent.SYNC_DRAWING, { socketId, drawingData })
@@ -253,6 +276,7 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         socket.on("connect_failed", handleError)
         socket.on(SocketEvent.USERNAME_EXISTS, handleUsernameExist)
         socket.on(SocketEvent.JOIN_ACCEPTED, handleJoiningAccept)
+        socket.on(SocketEvent.USER_JOINED, handleUserJoined)
         socket.on(SocketEvent.USER_DISCONNECTED, handleUserLeft)
         socket.on(SocketEvent.ROOM_UPDATED, handleRoomUpdated)
         socket.on(SocketEvent.USER_REMOVED, handleUserRemoved)
@@ -265,6 +289,7 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
             socket.off("connect_failed")
             socket.off(SocketEvent.USERNAME_EXISTS)
             socket.off(SocketEvent.JOIN_ACCEPTED)
+            socket.off(SocketEvent.USER_JOINED)
             socket.off(SocketEvent.USER_DISCONNECTED)
             socket.off(SocketEvent.ROOM_UPDATED)
             socket.off(SocketEvent.USER_REMOVED)
@@ -276,6 +301,7 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         handleDrawingSync,
         handleError,
         handleJoiningAccept,
+        handleUserJoined,
         handleRoomDeleted,
         handleRoomUpdated,
         handleUserRemoved,

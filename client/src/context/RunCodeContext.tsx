@@ -103,6 +103,7 @@ const RunCodeContextProvider = ({ children }: { children: ReactNode }) => {
     return (
         <RunCodeContext.Provider
             value={{
+                input,
                 setInput,
                 output,
                 isRunning,

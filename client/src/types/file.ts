@@ -19,15 +19,15 @@ interface FileContext {
     closeFile: (fileId: Id) => void
     toggleDirectory: (dirId: Id) => void
     collapseDirectories: () => void
-    createDirectory: (parentDirId: Id, name: FileName) => Id
-    updateDirectory: (dirId: Id, children: FileSystemItem[]) => void
-    renameDirectory: (dirId: Id, newName: FileName) => void
-    deleteDirectory: (dirId: Id) => void
-    createFile: (parentDirId: Id, name: FileName) => Id
+    createDirectory: (parentDirId: Id, name: FileName | FileSystemItem, sendToSocket?: boolean) => Id
+    updateDirectory: (dirId: Id, children: FileSystemItem[], sendToSocket?: boolean) => void
+    renameDirectory: (dirId: Id, newName: FileName, sendToSocket?: boolean) => boolean
+    deleteDirectory: (dirId: Id, sendToSocket?: boolean) => void
+    createFile: (parentDirId: Id, name: FileName | FileSystemItem, sendToSocket?: boolean) => Id
     updateFileContent: (fileId: Id, content: FileContent) => void
     openFile: (fileId: Id) => void
-    renameFile: (fileId: Id, newName: FileName) => boolean
-    deleteFile: (fileId: Id) => void
+    renameFile: (fileId: Id, newName: FileName, sendToSocket?: boolean) => boolean
+    deleteFile: (fileId: Id, sendToSocket?: boolean) => void
     downloadFilesAndFolders: () => void
 }
 

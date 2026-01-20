@@ -11,6 +11,7 @@ import { USER_STATUS, User } from "@/types/user"
 import { useEffect } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { clearRoomAuth, loadRoomAuth } from "@/utils/roomAuth"
+import { useRunCode } from "@/context/RunCodeContext"
 
 function EditorPage() {
     // Listen user online/offline status
@@ -22,6 +23,7 @@ function EditorPage() {
     const { status, setCurrentUser, currentUser } = useAppContext()
     const { socket } = useSocket()
     const location = useLocation()
+    const { setInput } = useRunCode()
 
     const isReloadNavigation = () => {
         try {
@@ -39,6 +41,18 @@ function EditorPage() {
     useEffect(() => {
         if (!roomId) return
 		const didReload = isReloadNavigation()
+
+        // If this room was created from a share fork, preload stdin once.
+        try {
+            const raw = localStorage.getItem(`shareFork:${roomId}`)
+            if (raw) {
+                const parsed = JSON.parse(raw) as { stdin?: string }
+                if (typeof parsed?.stdin === "string") setInput(parsed.stdin)
+                localStorage.removeItem(`shareFork:${roomId}`)
+            }
+        } catch {
+            // ignore
+        }
 
         // Refresh-safe join: prefer persisted token for this room.
         const persisted = loadRoomAuth(roomId)

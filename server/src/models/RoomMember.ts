@@ -23,6 +23,13 @@ const RoomMemberSchema = new Schema(
 
 RoomMemberSchema.index({ roomId: 1, userId: 1 }, { unique: true })
 
+// Ensure there can only be one OWNER per room.
+// This prevents race conditions where two users join at the same time and both get OWNER.
+RoomMemberSchema.index(
+	{ roomId: 1, role: 1 },
+	{ unique: true, partialFilterExpression: { role: RoomRole.OWNER } },
+)
+
 export type RoomMemberDoc = InferSchemaType<typeof RoomMemberSchema> & { _id: mongoose.Types.ObjectId }
 
 export default mongoose.model("RoomMember", RoomMemberSchema)

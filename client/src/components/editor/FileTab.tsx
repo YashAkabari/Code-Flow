@@ -10,13 +10,18 @@ import { useSettings } from "@/context/SettingContext"
 import langMap from "lang-map"
 import { RiFullscreenExitLine, RiFullscreenLine } from "react-icons/ri"
 import { HiOutlineMenuAlt2 } from "react-icons/hi"
+import { LuShare2 } from "react-icons/lu"
+import toast from "react-hot-toast"
+import { useRunCode } from "@/context/RunCodeContext"
+import { createShare } from "@/api/shareApi"
 
 type FileTabProps = {
     onToggleFullscreen?: () => void
     isFullscreen?: boolean
+    readOnly?: boolean
 }
 
-function FileTab({ onToggleFullscreen, isFullscreen }: FileTabProps) {
+function FileTab({ onToggleFullscreen, isFullscreen, readOnly }: FileTabProps) {
     const { isSidebarOpen, setIsSidebarOpen } = useViews()
     const {
         openFiles,
@@ -27,6 +32,32 @@ function FileTab({ onToggleFullscreen, isFullscreen }: FileTabProps) {
     } = useFileSystem()
     const fileTabRef = useRef<HTMLDivElement>(null)
     const { setLanguage } = useSettings()
+    const { input, selectedLanguage } = useRunCode()
+
+    const onShare = async () => {
+        try {
+            if (!activeFile?.content?.trim()) {
+                toast.error("Nothing to share (empty code)")
+                return
+            }
+
+            toast.loading("Creating share link...")
+            const res = await createShare({
+                code: activeFile.content,
+                language: selectedLanguage?.language || "plaintext",
+                stdin: input || "",
+            })
+
+            const url = `${window.location.origin}/share/${res.shareId}`
+            await navigator.clipboard.writeText(url)
+            toast.dismiss()
+            toast.success("Share link copied to clipboard")
+        } catch (err: any) {
+            console.error(err)
+            toast.dismiss()
+            toast.error(err?.message || "Failed to create share link")
+        }
+    }
 
     const changeActiveFile = (fileId: string) => {
         // If the file is already active, do nothing
@@ -106,11 +137,16 @@ function FileTab({ onToggleFullscreen, isFullscreen }: FileTabProps) {
                         <p className="flex-grow cursor-pointer overflow-hidden truncate" title={file.name}>
                             {file.name}
                         </p>
-                        <IoClose
-                            className="ml-3 inline rounded-md hover:bg-darkHover"
-                            size={20}
-                            onClick={() => closeFile(file.id)}
-                        />
+                        {!readOnly && (
+                            <IoClose
+                                className="ml-3 inline rounded-md hover:bg-darkHover"
+                                size={20}
+                                onClick={(e) => {
+                                    e.stopPropagation()
+                                    closeFile(file.id)
+                                }}
+                            />
+                        )}
                     </span>
                 ))}
             </div>
@@ -124,6 +160,18 @@ function FileTab({ onToggleFullscreen, isFullscreen }: FileTabProps) {
                     title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
                 >
                     {isFullscreen ? <RiFullscreenExitLine size={18} /> : <RiFullscreenLine size={18} />}
+                </button>
+            )}
+
+            {!readOnly && (
+                <button
+                    type="button"
+                    onClick={onShare}
+                    className="shrink-0 rounded-md p-2 text-white outline-none hover:bg-darkHover"
+                    aria-label="Share code"
+                    title="Share"
+                >
+                    <LuShare2 size={18} />
                 </button>
             )}
         </div>

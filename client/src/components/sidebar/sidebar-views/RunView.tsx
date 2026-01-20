@@ -8,6 +8,7 @@ import { PiCaretDownBold } from "react-icons/pi"
 function RunView() {
     const { viewHeight } = useResponsive()
     const {
+        input,
         setInput,
         output,
         isRunning,
@@ -65,6 +66,7 @@ function RunView() {
                     className="min-h-[120px] w-full resize-none rounded-md border-none bg-darkHover p-2 text-white outline-none"
                     placeholder="Write you input here..."
                     onChange={(e) => setInput(e.target.value)}
+                    value={input}
                 />
                 <button
                     className="flex w-full justify-center rounded-md bg-primary p-2 font-bold text-black outline-none disabled:cursor-not-allowed disabled:opacity-50"

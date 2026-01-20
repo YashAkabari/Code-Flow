@@ -33,9 +33,16 @@ const defaultSettings: Settings = {
 
 function SettingContextProvider({ children }: { children: ReactNode }) {
     const { getItem } = useLocalStorage()
-    const storedSettings: Partial<Settings> = JSON.parse(
-        getItem("settings") || "{}",
-    )
+    const storedSettingsRaw = JSON.parse(getItem("settings") || "{}") as any
+    const storedSettings: Partial<Settings> = storedSettingsRaw
+
+    // Migration: previously, some users may have enabled the GitHub corner and that
+    // preference would persist forever. We now default it to OFF once for all legacy
+    // settings (those without a version), while preserving other settings.
+    const settingsVersion =
+        typeof storedSettingsRaw?.version === "number"
+            ? storedSettingsRaw.version
+            : 1
     const storedTheme =
         storedSettings.theme !== undefined
             ? storedSettings.theme
@@ -53,9 +60,11 @@ function SettingContextProvider({ children }: { children: ReactNode }) {
             ? storedSettings.fontFamily
             : defaultSettings.fontFamily
     const storedShowGitHubCorner =
-        storedSettings.showGitHubCorner !== undefined
-            ? storedSettings.showGitHubCorner
-            : defaultSettings.showGitHubCorner
+        settingsVersion >= 2
+            ? storedSettings.showGitHubCorner !== undefined
+                ? storedSettings.showGitHubCorner
+                : defaultSettings.showGitHubCorner
+            : false
 
     const [theme, setTheme] = useState<string>(storedTheme)
     const [language, setLanguage] = useState<string>(storedLanguage)
@@ -76,6 +85,7 @@ function SettingContextProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         // Save settings to local storage whenever they change
         const updatedSettings = {
+            version: 2,
             theme,
             language,
             fontSize,
