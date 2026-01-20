@@ -7,7 +7,7 @@ import screenfull from "screenfull"
 import Editor from "./Editor"
 import FileTab from "./FileTab"
 
-function EditorComponent({ readOnly }: { readOnly?: boolean }) {
+function EditorComponent({ readOnly, embedded }: { readOnly?: boolean; embedded?: boolean }) {
     const { openFiles } = useFileSystem()
     const { minHeightReached } = useResponsive()
     const fullscreenRef = useRef<HTMLElement | null>(null)
@@ -70,12 +70,17 @@ function EditorComponent({ readOnly }: { readOnly?: boolean }) {
     return (
         <main
             ref={fullscreenRef as any}
-            className={cn("flex w-full flex-col overflow-hidden min-h-0", {
-                "h-screen": isFullscreen,
-                "md:h-screen": !isFullscreen,
-                "h-[calc(100vh-50px)]": !isFullscreen && !minHeightReached,
-                "h-full": !isFullscreen && minHeightReached,
-            })}
+            className={cn(
+                "flex w-full flex-col overflow-hidden min-h-0",
+                embedded
+                    ? "h-full"
+                    : {
+                          "h-screen": isFullscreen,
+                          "md:h-screen": !isFullscreen,
+                          "h-[calc(100vh-50px)]": !isFullscreen && !minHeightReached,
+                          "h-full": !isFullscreen && minHeightReached,
+                      },
+            )}
         >
             <FileTab onToggleFullscreen={toggleFullscreen} isFullscreen={isFullscreen} readOnly={readOnly} />
             <div className="flex-1 min-h-0">

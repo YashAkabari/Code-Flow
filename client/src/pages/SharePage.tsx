@@ -4,6 +4,7 @@ import { getShare } from "@/api/shareApi"
 import { useFileSystem } from "@/context/FileContext"
 import { useRunCode } from "@/context/RunCodeContext"
 import useResponsive from "@/hooks/useResponsive"
+import useWindowDimensions from "@/hooks/useWindowDimensions"
 import { FileSystemItem } from "@/types/file"
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
@@ -55,6 +56,7 @@ const buildSharedFileName = (language: string) => {
 
 function SharePage() {
 	const { viewHeight } = useResponsive()
+	const { width } = useWindowDimensions()
 	const { shareId } = useParams()
 	const navigate = useNavigate()
 
@@ -63,6 +65,8 @@ function SharePage() {
 
 	const [data, setData] = useState<ShareState | null>(null)
 	const [loading, setLoading] = useState<boolean>(true)
+	const isMobile = width < 768
+	const [mobilePanel, setMobilePanel] = useState<"editor" | "run">("editor")
 
 	const sharedFileId = useMemo(() => {
 		// stable in-session id for the shared file
@@ -171,8 +175,8 @@ function SharePage() {
 
 	return (
 		<div className="flex flex-col bg-dark" style={{ height: viewHeight }}>
-			<div className="flex items-center justify-between border-b border-darkHover px-3 py-2">
-				<div className="flex items-center gap-3 text-white">
+			<div className="flex flex-col gap-2 border-b border-darkHover px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+				<div className="flex min-w-0 items-center gap-3 text-white">
 					<button
 						type="button"
 						onClick={() => navigate("/")}
@@ -192,12 +196,12 @@ function SharePage() {
 						</div>
 					</div>
 				</div>
-				<div className="flex items-center gap-2">
+				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
 					<button
 						type="button"
 						onClick={copyLink}
 						disabled={!data}
-						className="inline-flex items-center gap-2 rounded-md bg-darkHover px-3 py-2 text-sm text-white disabled:opacity-50"
+						className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-darkHover px-3 py-2 text-sm text-white disabled:opacity-50 sm:w-auto"
 					>
 						<LuCopy size={16} />
 						Copy link
@@ -206,7 +210,7 @@ function SharePage() {
 						type="button"
 						onClick={forkToNewRoom}
 						disabled={!data}
-						className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-black disabled:opacity-50"
+						className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-black disabled:opacity-50 sm:w-auto"
 					>
 						<PiGitForkBold size={16} />
 						Fork
@@ -214,13 +218,52 @@ function SharePage() {
 				</div>
 			</div>
 
-			<div className="flex flex-1 flex-col md:flex-row min-h-0">
-				<div className="flex-1 min-h-0">
-					<EditorComponent readOnly />
+			{isMobile && (
+				<div className="grid grid-cols-2 gap-2 border-b border-darkHover px-3 py-2">
+					<button
+						type="button"
+						onClick={() => setMobilePanel("editor")}
+						className={
+							"rounded-md px-3 py-2 text-sm font-semibold " +
+							(mobilePanel === "editor" ? "bg-darkHover text-white" : "bg-transparent text-gray-300")
+						}
+					>
+						Editor
+					</button>
+					<button
+						type="button"
+						onClick={() => setMobilePanel("run")}
+						className={
+							"rounded-md px-3 py-2 text-sm font-semibold " +
+							(mobilePanel === "run" ? "bg-darkHover text-white" : "bg-transparent text-gray-300")
+						}
+					>
+						Run
+					</button>
 				</div>
-				<div className="w-full md:w-[360px] border-l border-darkHover md:shrink-0">
-					<RunView />
-				</div>
+			)}
+
+			<div className="flex flex-1 min-h-0 flex-col md:flex-row">
+				{isMobile ? (
+					mobilePanel === "editor" ? (
+						<div className="flex-1 min-h-0">
+							<EditorComponent readOnly embedded />
+						</div>
+					) : (
+						<div className="flex-1 min-h-0 overflow-hidden">
+							<RunView embedded />
+						</div>
+					)
+				) : (
+					<>
+						<div className="flex-1 min-h-0">
+							<EditorComponent readOnly embedded />
+						</div>
+						<div className="w-full min-h-0 border-t border-darkHover md:w-[360px] md:shrink-0 md:border-l md:border-t-0 overflow-hidden">
+							<RunView embedded />
+						</div>
+					</>
+				)}
 			</div>
 		</div>
 	)
