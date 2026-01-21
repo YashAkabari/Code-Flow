@@ -1,0 +1,109 @@
+# 🚀 Code Flow
+
+**Code Flow** is a real-time collaborative coding workspace that lets teams edit together, chat, draw, execute programs, and share code snippets inside secure rooms.
+
+You can view the live preview of the project [here](https://codeflow-live.vercel.app/).
+
+---
+
+## ✨ Features
+
+- 🔄 Real-time collaboration powered by Socket.IO  
+- 📁 Multi-file workspace (create, edit, and manage files and folders)  
+- 👥 Presence awareness with live user status and room roles  
+- 🔐 Role-Based Access Control (Owner / Admin / User)  
+- ⚙️ Room-level permissions with per-member overrides  
+- 💬 Group chat with optional persistence (MongoDB)  
+- 🎨 Collaborative drawing canvas (tldraw)  
+- ▶️ Code execution via a secure server-side Piston proxy  
+- 🔗 Shareable code snippet links (MongoDB-backed)  
+- 🤖 AI Copilot for on-demand code generation (Pollinations)  
+- 🚪 Unique room-based collaboration with shareable room IDs  
+
+---
+
+## 🛠 Tech Stack
+
+### 🖥 Client
+- React + TypeScript (Vite)
+- Tailwind CSS
+- CodeMirror 6
+- Socket.IO Client
+- tldraw
+
+### 🗄 Server
+- Node.js + TypeScript
+- Express
+- Socket.IO
+- MongoDB + Mongoose
+- JWT room tokens
+
+---
+
+## 📂 Monorepo Structure
+
+```text
+Code-Flow/
+├── client/   # Frontend (React + Vite)
+└── server/   # Backend (Express + Socket.IO)
+```
+
+---
+
+## 🚀 Getting Started
+
+### ✅ Prerequisites
+- Node.js 18+
+- npm
+- MongoDB (recommended; required for persistence + share links)
+
+### Clone
+
+```bash
+git clone https://github.com/YashAkabari/Code-Flow.git
+cd Code-Flow
+```
+
+---
+
+## ⚙️ Environment Configuration
+
+### 🗄 Server (`server/.env`)
+
+```env
+PORT=3000
+CORS_ORIGIN=<frontend-url>
+MONGODB_URI=<mongodb-connection-string>
+JWT_SECRET=<jwt-secret>
+JWT_EXPIRES_IN=7d
+```
+
+### 🖥 Client (`client/.env`)
+
+```env
+VITE_BACKEND_URL=<backend-url>
+```
+
+---
+
+## ▶️ Install and Run
+
+```bash
+# Backend
+cd server
+npm install
+npm run dev
+
+# Frontend
+cd ../client
+npm install
+npm run dev
+```
+
+Open: http://localhost:5173
+
+---
+
+## 🤝 Contributing
+
+Contributions welcome! Fork the repo, create a branch, and submit a pull request.
