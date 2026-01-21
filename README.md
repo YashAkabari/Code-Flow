@@ -40,7 +40,7 @@ You can view the live preview of the project [here](https://codeflow-live.vercel
 
 ---
 
-## 📂 Monorepo Structure
+## 📂 Project Structure
 
 ```text
 Code-Flow/
