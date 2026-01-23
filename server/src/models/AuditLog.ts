@@ -1,0 +1,19 @@
+import mongoose, { Schema, type InferSchemaType } from "mongoose"
+import { AuditAction } from "../types/audit"
+
+const AuditLogSchema = new Schema(
+    {
+        roomId: { type: String, required: true, index: true },
+        actorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+        actorRole: { type: String, enum: ["OWNER", "ADMIN", "USER"], required: true },
+        action: { type: String, enum: Object.values(AuditAction), required: true },
+        targetType: { type: String, enum: ["ROOM", "FILE", "USER", "EXECUTION"], required: true },
+        targetId: { type: String, required: false },
+        metadata: { type: Schema.Types.Mixed, default: {} },
+    },
+    { timestamps: { createdAt: true, updatedAt: false } }, // Append-only, so no specific updatedAt needed, but mongoose might add it. Explicitly disabling updatedAt if desired or just leaving standard timestamps. User asked for createdAt default now. Standard timestamps handles createdAt.
+)
+
+export type AuditLogDoc = InferSchemaType<typeof AuditLogSchema> & { _id: mongoose.Types.ObjectId }
+
+export default mongoose.model<AuditLogDoc>("AuditLog", AuditLogSchema)

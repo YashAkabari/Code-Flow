@@ -7,10 +7,10 @@ enum SocketEvent {
     JOIN_ACCEPTED = "join-accepted",
     USER_JOINED = "user-joined",
     USER_DISCONNECTED = "user-disconnected",
-	ROLE_UPDATED = "role-updated",
-	USER_REMOVED = "user-removed",
-	ROOM_UPDATED = "ROOM_UPDATED",
-	ROOM_DELETED = "ROOM_DELETED",
+    ROLE_UPDATED = "role-updated",
+    USER_REMOVED = "user-removed",
+    ROOM_UPDATED = "ROOM_UPDATED",
+    ROOM_DELETED = "ROOM_DELETED",
     SYNC_FILE_STRUCTURE = "sync-file-structure",
     DIRECTORY_CREATED = "directory-created",
     DIRECTORY_UPDATED = "directory-updated",
@@ -36,6 +36,7 @@ enum SocketEvent {
     REQUEST_DRAWING = "request-drawing",
     SYNC_DRAWING = "sync-drawing",
     DRAWING_UPDATE = "drawing-update",
+    AUDIT_LOG_CREATED = "audit-log-created",
 }
 
 interface SocketContext {

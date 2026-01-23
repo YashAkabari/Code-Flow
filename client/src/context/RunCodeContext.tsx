@@ -23,8 +23,12 @@ export const useRunCode = () => {
     return context
 }
 
+// import { useParams } from "react-router-dom"
+import { loadRoomAuth } from "@/utils/roomAuth"
+
 const RunCodeContextProvider = ({ children }: { children: ReactNode }) => {
     const { activeFile } = useFileSystem()
+    // const { roomId } = useParams()
     const [input, setInput] = useState<string>("")
     const [output, setOutput] = useState<string>("")
     const [isRunning, setIsRunning] = useState<boolean>(false)
@@ -65,7 +69,7 @@ const RunCodeContextProvider = ({ children }: { children: ReactNode }) => {
         } else setSelectedLanguage({ language: "", version: "", aliases: [] })
     }, [activeFile?.name, supportedLanguages])
 
-    const runCode = async () => {
+    const runCode = async (roomId?: string) => {
         try {
             if (!selectedLanguage) {
                 return toast.error("Please select a language to run the code")
@@ -78,11 +82,20 @@ const RunCodeContextProvider = ({ children }: { children: ReactNode }) => {
             setIsRunning(true)
             const { language, version } = selectedLanguage
 
+            // Get user info for audit logging
+            let userId: string | undefined
+            if (roomId) {
+                const auth = loadRoomAuth(roomId)
+                userId = auth?.userId
+            }
+
             const response = await axiosInstance.post("/execute", {
                 language,
                 version,
                 files: [{ name: activeFile.name, content: activeFile.content }],
                 stdin: input,
+                roomId,
+                userId,
             })
             if (response.data.run.stderr) {
                 setOutput(response.data.run.stderr)

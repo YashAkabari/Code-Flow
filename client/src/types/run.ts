@@ -12,7 +12,7 @@ interface RunContext {
     supportedLanguages: Language[]
     selectedLanguage: Language
     setSelectedLanguage: (language: Language) => void
-    runCode: () => void
+    runCode: (roomId?: string) => void
 }
 
 export { Language, RunContext }

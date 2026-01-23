@@ -1,0 +1,38 @@
+import AuditLog from "../models/AuditLog"
+import mongoose from "mongoose"
+import { RoomRole } from "../types/rbac"
+import { EventEmitter } from "events"
+
+export const auditEmitter = new EventEmitter()
+
+interface LogActionParams {
+    roomId: string | mongoose.Types.ObjectId
+    actorId: string | mongoose.Types.ObjectId
+    actorRole: RoomRole | string
+    action: string | import("../types/audit").AuditAction
+    targetType: "ROOM" | "FILE" | "USER" | "EXECUTION"
+    targetId?: string | mongoose.Types.ObjectId
+    metadata?: Record<string, any>
+}
+
+/**
+ * Safely creates an audit log entry.
+ * Catches and logs errors to console to prevent affecting the main application flow.
+ */
+export const logAction = async (params: LogActionParams) => {
+    try {
+        const log = await AuditLog.create({
+            roomId: params.roomId.toString(),
+            actorId: params.actorId,
+            actorRole: params.actorRole,
+            action: params.action,
+            targetType: params.targetType,
+            targetId: params.targetId?.toString(),
+            metadata: params.metadata,
+        })
+
+        auditEmitter.emit("log", log)
+    } catch (err) {
+        console.error("Failed to write audit log:", err)
+    }
+}

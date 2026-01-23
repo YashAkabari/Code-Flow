@@ -18,6 +18,8 @@ import * as userModel from "../models/userModel"
 import { buildRoomState } from "../services/roomState"
 import { setRoomFileMode } from "../services/roomFilePolicyCache"
 import { setRoomDrawingMode } from "../services/roomDrawingPolicyCache"
+import { logAction } from "../services/auditService"
+import { AuditAction } from "../types/audit"
 
 const router = Router()
 
@@ -153,15 +155,28 @@ router.post(
 		const actorRole = await getUserRoomRole(roomId, req.auth.sub)
 		if (!actorRole) return res.status(403).json({ error: "not_a_member" })
 
-		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId }).populate("userId")
 		if (!targetMember) return res.status(404).json({ error: "target_not_found" })
 
 		if (!canPromoteUser(actorRole, targetMember.role as RoomRole)) {
 			return res.status(403).json({ error: "forbidden" })
 		}
 
+		const oldRole = targetMember.role
 		targetMember.role = RoomRole.ADMIN
 		await targetMember.save()
+
+		const targetUser = targetMember.userId as unknown as { username: string }
+
+		logAction({
+			roomId,
+			actorId: req.auth.sub,
+			actorRole,
+			action: AuditAction.ROLE_PROMOTED,
+			targetType: "USER",
+			targetId: targetUserId,
+			metadata: { oldRole, newRole: RoomRole.ADMIN, targetUserName: targetUser.username },
+		})
 
 		const io = getIo(req)
 		const room = await emitRoomUpdated(io, roomId)
@@ -180,15 +195,28 @@ router.post(
 		const actorRole = await getUserRoomRole(roomId, req.auth.sub)
 		if (!actorRole) return res.status(403).json({ error: "not_a_member" })
 
-		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId }).populate("userId")
 		if (!targetMember) return res.status(404).json({ error: "target_not_found" })
 
 		if (!canDemoteUser(actorRole, targetMember.role as RoomRole)) {
 			return res.status(403).json({ error: "forbidden" })
 		}
 
+		const oldRole = targetMember.role
 		targetMember.role = RoomRole.USER
 		await targetMember.save()
+
+		const targetUser = targetMember.userId as unknown as { username: string }
+
+		logAction({
+			roomId,
+			actorId: req.auth.sub,
+			actorRole,
+			action: AuditAction.ROLE_DEMOTED,
+			targetType: "USER",
+			targetId: targetUserId,
+			metadata: { oldRole, newRole: RoomRole.USER, targetUserName: targetUser.username },
+		})
 
 		const io = getIo(req)
 		const room = await emitRoomUpdated(io, roomId)
@@ -207,7 +235,7 @@ router.delete(
 		const actorRole = await getUserRoomRole(roomId, req.auth.sub)
 		if (!actorRole) return res.status(403).json({ error: "not_a_member" })
 
-		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId }).populate("userId")
 		if (!targetMember) return res.status(404).json({ error: "target_not_found" })
 
 		if (!canRemoveUser(actorRole, targetMember.role as RoomRole)) {
@@ -215,6 +243,18 @@ router.delete(
 		}
 
 		await RoomMember.deleteOne({ roomId, userId: targetUserId })
+
+		const targetUser = targetMember.userId as unknown as { username: string }
+
+		logAction({
+			roomId,
+			actorId: req.auth.sub,
+			actorRole,
+			action: AuditAction.USER_REMOVED_FROM_ROOM,
+			targetType: "USER",
+			targetId: targetUserId,
+			metadata: { targetUserName: targetUser.username },
+		})
 
 		const io = getIo(req)
 		io.to(roomId).emit(SocketEvent.USER_REMOVED, { roomId, userId: targetUserId })
@@ -247,7 +287,7 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 	if (!currentOwner) return res.status(409).json({ error: "owner_missing" })
 	if (currentOwner.userId.toString() !== req.auth.sub) return res.status(403).json({ error: "forbidden" })
 
-	const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+	const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId }).populate("userId")
 	if (!targetMember) return res.status(404).json({ error: "target_not_found" })
 	if ((targetMember.role as RoomRole) !== RoomRole.ADMIN) return res.status(400).json({ error: "target_must_be_admin" })
 	if (!canTransferOwnership(actorRole, targetMember.role as RoomRole)) return res.status(403).json({ error: "forbidden" })
@@ -257,6 +297,18 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 	// Save sequentially to avoid a brief double-OWNER state (now prevented by a unique index).
 	await currentOwner.save()
 	await targetMember.save()
+
+	const targetUser = targetMember.userId as unknown as { username: string }
+
+	logAction({
+		roomId,
+		actorId: req.auth.sub,
+		actorRole,
+		action: AuditAction.OWNERSHIP_TRANSFERRED,
+		targetType: "USER",
+		targetId: targetUserId,
+		metadata: { oldRole: RoomRole.ADMIN, newRole: RoomRole.OWNER, targetUserName: targetUser.username, oldOwnerId: currentOwner.userId },
+	})
 
 	const io = getIo(req)
 	const room = await emitRoomUpdated(io, roomId)
@@ -307,7 +359,7 @@ router.patch("/rooms/:roomId/members/:userId/permissions", requireJwtAuth, async
 		targetMember.filePermission = filePermission as ManualPermission
 	}
 	if (fileManagePermission !== undefined) {
-		;(targetMember as unknown as { fileManagePermission: ManualPermission }).fileManagePermission = fileManagePermission as ManualPermission
+		; (targetMember as unknown as { fileManagePermission: ManualPermission }).fileManagePermission = fileManagePermission as ManualPermission
 	}
 	if (drawingPermission !== undefined) {
 		targetMember.drawingPermission = drawingPermission as ManualPermission
@@ -330,7 +382,7 @@ router.post(
 		const actorRole = await getUserRoomRole(roomId, req.auth.sub)
 		if (!actorRole) return res.status(403).json({ error: "not_a_member" })
 
-		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId })
+		const targetMember = await RoomMember.findOne({ roomId, userId: targetUserId }).populate("userId")
 		if (!targetMember) return res.status(404).json({ error: "target_not_found" })
 
 		// Back-compat endpoint; keep same semantics as PATCH /transfer-ownership
@@ -357,6 +409,18 @@ router.post(
 		// Save sequentially to avoid a brief double-OWNER state (now prevented by a unique index).
 		await currentOwner.save()
 		await targetMember.save()
+
+		const targetUser = targetMember.userId as unknown as { username: string }
+
+		logAction({
+			roomId,
+			actorId: req.auth.sub,
+			actorRole,
+			action: AuditAction.OWNERSHIP_TRANSFERRED,
+			targetType: "USER",
+			targetId: targetUserId,
+			metadata: { oldRole: RoomRole.ADMIN, newRole: RoomRole.OWNER, targetUserName: targetUser.username, oldOwnerId: currentOwner.userId },
+		})
 
 		const io = getIo(req)
 		const room = await emitRoomUpdated(io, roomId)
@@ -395,6 +459,58 @@ router.delete("/rooms/:roomId", requireJwtAuth, async (req: AuthedRequest, res: 
 	}
 
 	return res.json({ ok: true, roomId })
+})
+
+router.get("/rooms/:roomId/audit-logs", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+	const limit = parseInt(req.query.limit as string) || 50
+	const skip = parseInt(req.query.skip as string) || 0
+
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+
+	// Only OWNER and ADMIN can view audit logs
+	if (actorRole !== RoomRole.OWNER && actorRole !== RoomRole.ADMIN) {
+		return res.status(403).json({ error: "forbidden" })
+	}
+
+	try {
+		// Import AuditLog model dynamically or ensure it's imported at top. 
+		// Since we didn't add import to top of this file yet, we should add it? 
+		// Actually I added logAction import which is a service. I should import the Model to find.
+		// Wait, I can't easily add import to top in this single replacement if I don't target top.
+		// I will Assume `AuditLog` model needs to be imported.
+		// I'll check imports in room.routes.ts. I don't think AuditLog is imported.
+		// I will use mongoose.model("AuditLog") to avoid import issues or add import in same call?
+		// "Do NOT make multiple parallel calls to this tool ... for the same file."
+		// I already modified room.routes.ts in previous step.
+		// I can use `mongoose.model("AuditLog")`
+
+		const AuditLogModel = mongoose.model("AuditLog")
+		const logs = await AuditLogModel.find({ roomId })
+			.populate("actorId", "username")
+			.sort({ createdAt: -1 })
+			.skip(skip)
+			.limit(limit)
+			.lean()
+
+		const total = await AuditLogModel.countDocuments({ roomId })
+
+		const formattedLogs = logs.map((log: any) => ({
+			...log,
+			actorName: log.actorId?.username || "Unknown",
+			targetName: log.metadata?.fileName || log.metadata?.username || log.targetId,
+			actorId: log.actorId?._id || log.actorId, // Ensure actorId remains an ID string/object if needed by frontend, though frontend uses actorName
+		}))
+
+		return res.json({ logs: formattedLogs, total, limit, skip })
+	} catch (err) {
+		console.error("Failed to fetch audit logs", err)
+		return res.status(500).json({ error: "internal_error" })
+	}
 })
 
 export default router

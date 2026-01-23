@@ -40,6 +40,7 @@ enum SocketEvent {
 	REQUEST_DRAWING = "request-drawing",
 	SYNC_DRAWING = "sync-drawing",
 	DRAWING_UPDATE = "drawing-update",
+	AUDIT_LOG_CREATED = "audit-log-created",
 }
 
 interface SocketContext {

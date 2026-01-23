@@ -1,4 +1,5 @@
 import { useRunCode } from "@/context/RunCodeContext"
+import { useParams } from "react-router-dom"
 import useResponsive from "@/hooks/useResponsive"
 import { ChangeEvent } from "react"
 import toast from "react-hot-toast"
@@ -17,6 +18,7 @@ function RunView({ embedded = false }: { embedded?: boolean }) {
         setSelectedLanguage,
         runCode,
     } = useRunCode()
+    const { roomId } = useParams()
 
     const handleLanguageChange = (e: ChangeEvent<HTMLSelectElement>) => {
         const lang = JSON.parse(e.target.value)
@@ -70,7 +72,7 @@ function RunView({ embedded = false }: { embedded?: boolean }) {
                 />
                 <button
                     className="flex w-full justify-center rounded-md bg-primary p-2 font-bold text-black outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                    onClick={runCode}
+                    onClick={() => runCode(roomId)}
                     disabled={isRunning}
                 >
                     Run

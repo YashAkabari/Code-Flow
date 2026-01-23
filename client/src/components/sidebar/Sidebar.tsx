@@ -8,12 +8,13 @@ import { ACTIVITY_STATE } from "@/types/app"
 import { SocketEvent } from "@/types/socket"
 import { VIEWS } from "@/types/view"
 import { canUserDrawEffective } from "@/utils/manualPermissions"
-import { IoCodeSlash } from "react-icons/io5"
+import { IoCodeSlash, IoEye } from "react-icons/io5"
 import { MdOutlineDraw } from "react-icons/md"
 import cn from "classnames"
 import { Tooltip } from 'react-tooltip'
 import { useEffect, useState } from 'react'
 import { tooltipStyles } from "./tooltipStyles"
+import ActivityLogs from "@/components/AuditLogs/ActivityLogs"
 
 function Sidebar() {
     const {
@@ -29,6 +30,7 @@ function Sidebar() {
     const { socket } = useSocket()
     const { isMobile } = useWindowDimensions()
     const [showTooltip, setShowTooltip] = useState(true)
+    const [showActivityLogs, setShowActivityLogs] = useState(false)
 
     useEffect(() => {
         if (!isMobile || !isSidebarOpen) return
@@ -101,17 +103,28 @@ function Sidebar() {
                     icon={viewIcons[VIEWS.CLIENTS]}
                 />
 
-				{/* Admin tab should only show when server-provided role is ADMIN/OWNER */}
-				{(currentUser.role === "ADMIN" || currentUser.role === "OWNER") && (
-					<SidebarButton
-						viewName={VIEWS.ADMIN}
-						icon={viewIcons[VIEWS.ADMIN]}
-					/>
-				)}
+                {/* Admin tab should only show when server-provided role is ADMIN/OWNER */}
+                {(currentUser.role === "ADMIN" || currentUser.role === "OWNER") && (
+                    <SidebarButton
+                        viewName={VIEWS.ADMIN}
+                        icon={viewIcons[VIEWS.ADMIN]}
+                    />
+                )}
                 <SidebarButton
                     viewName={VIEWS.SETTINGS}
                     icon={viewIcons[VIEWS.SETTINGS]}
                 />
+
+                {/* Activity Logs Button - Only for Owner/Admin */}
+                {(currentUser.role === "ADMIN" || currentUser.role === "OWNER") && (
+                    <button
+                        className="flex h-[42px] w-[42px] items-center justify-center rounded-lg text-gray-400 hover:bg-darkHover hover:text-white"
+                        onClick={() => setShowActivityLogs(true)}
+                        title="Activity Logs"
+                    >
+                        <IoEye size={26} />
+                    </button>
+                )}
 
                 {/* Button to change activity state coding or drawing */}
                 <div className="flex h-fit items-center justify-center">
@@ -146,6 +159,15 @@ function Sidebar() {
                     )}
                 </div>
             </div>
+
+            {/* Activity Logs Modal Overlay */}
+            {showActivityLogs && room?.roomId && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+                    <div className="h-[80vh] w-full max-w-2xl overflow-hidden rounded-xl bg-gray-900 shadow-2xl">
+                        <ActivityLogs roomId={room.roomId} onClose={() => setShowActivityLogs(false)} />
+                    </div>
+                </div>
+            )}
 
             {/* Tablet/Desktop sidebar content (keeps existing behavior) */}
             <div

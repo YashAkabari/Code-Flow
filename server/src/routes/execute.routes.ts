@@ -3,6 +3,8 @@ import { performance } from "perf_hooks"
 import type { PistonExecuteRequest } from "../types/piston"
 import { executeOnPiston, getPistonRuntimes, resolveRuntime, toClientError } from "../services/piston"
 import { rateLimitPerIp } from "../middleware/rateLimit"
+import { logAction } from "../services/auditService"
+import { AuditAction } from "../types/audit"
 
 const router = Router()
 
@@ -69,7 +71,7 @@ router.post("/execute", async (req: Request, res: Response) => {
 		const pistonRes = await executeOnPiston(payload, { timeoutMs: 12000 })
 		const executionTime = Math.round(performance.now() - start)
 
-		return res.json({
+		const response = {
 			stdout: pistonRes.run.stdout,
 			stderr: pistonRes.run.stderr,
 			exitCode: pistonRes.run.code,
@@ -80,7 +82,22 @@ router.post("/execute", async (req: Request, res: Response) => {
 			compile: pistonRes.compile,
 			language: pistonRes.language,
 			version: pistonRes.version,
-		})
+		}
+
+		// Log execution if context available
+		// Log execution if context available and execution was successful
+		if (body.roomId && body.userId && pistonRes.run.code === 0) {
+			logAction({
+				roomId: body.roomId,
+				actorId: body.userId,
+				actorRole: "USER", // approximate, we don't verify role here
+				action: AuditAction.CODE_EXECUTED,
+				targetType: "EXECUTION",
+				metadata: { language, executionTime, fileName },
+			})
+		}
+
+		return res.json(response)
 	} catch (err) {
 		const e = toClientError(err)
 		return res.status(e.status).json(e)

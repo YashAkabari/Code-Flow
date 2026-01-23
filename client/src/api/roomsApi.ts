@@ -1,3 +1,5 @@
+import { AuditLogResponse } from "../types/audit"
+
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:3000"
 
 export type RoomRole = "OWNER" | "ADMIN" | "USER"
@@ -204,4 +206,24 @@ export const deleteRoom = async (roomId: string, token: string): Promise<{ ok: t
 	})
 	if (!res.ok) throw new Error(await readError(res))
 	return (await res.json()) as { ok: true; roomId: string }
+}
+
+export const getAuditLogs = async (
+	roomId: string,
+	page: number,
+	limit: number,
+	token: string,
+): Promise<AuditLogResponse> => {
+	const skip = (page - 1) * limit
+	const res = await fetch(
+		`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/audit-logs?limit=${limit}&skip=${skip}`,
+		{
+			method: "GET",
+			headers: {
+				...authHeaders(token),
+			},
+		},
+	)
+	if (!res.ok) throw new Error(await readError(res))
+	return (await res.json()) as AuditLogResponse
 }

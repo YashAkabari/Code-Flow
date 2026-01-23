@@ -1,0 +1,41 @@
+import { RoomRole } from "../api/roomsApi"
+
+export enum AuditAction {
+    ROOM_CREATED = "ROOM_CREATED",
+    USER_JOINED_ROOM = "USER_JOINED_ROOM",
+    USER_REMOVED_FROM_ROOM = "USER_REMOVED_FROM_ROOM",
+    FILE_CREATED = "FILE_CREATED",
+    FILE_UPDATED = "FILE_UPDATED",
+    FILE_RENAMED = "FILE_RENAMED",
+    FILE_DELETED = "FILE_DELETED",
+    CODE_EXECUTED = "CODE_EXECUTED",
+    ROLE_PROMOTED = "ROLE_PROMOTED",
+    ROLE_DEMOTED = "ROLE_DEMOTED",
+    OWNERSHIP_TRANSFERRED = "OWNERSHIP_TRANSFERRED",
+    ROLE_CHANGED = "ROLE_CHANGED"
+}
+
+
+export interface AuditLog {
+    _id: string
+    roomId: string
+    actorId: {
+        _id: string
+        username: string
+    } // Populated
+    actorName: string // Flattened helper
+    actorRole: RoomRole
+    action: string
+    targetType: "ROOM" | "FILE" | "USER" | "EXECUTION"
+    targetId?: string
+    targetName?: string // Populated helper
+    metadata?: Record<string, any>
+    createdAt: string
+}
+
+export interface AuditLogResponse {
+    logs: AuditLog[]
+    total: number
+    limit: number
+    skip: number
+}

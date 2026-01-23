@@ -14,7 +14,9 @@ import Chat from "./models/Chat"
 import Room from "./models/Room"
 import RoomMember from "./models/RoomMember"
 import DbUser from "./models/User"
+import { logAction, auditEmitter } from "./services/auditService"
 import { RoomRole } from "./types/rbac"
+import { AuditAction } from "./types/audit"
 import { signRoomToken, verifyRoomToken } from "./auth/jwt"
 import { buildRoomState } from "./services/roomState"
 import { canSendMessage } from "./rbac/chatPermissions"
@@ -74,10 +76,17 @@ app.set("io", io)
 
 // In-memory user store handled by model: ./models/userModel.ts
 
+// Wire up audit log events to socket broadcast
+auditEmitter.on("log", (log) => {
+	if (log.roomId) {
+		io.to(log.roomId).emit(SocketEvent.AUDIT_LOG_CREATED, log)
+	}
+})
+
 io.on("connection", (socket) => {
 	// Handle user actions
 	socket.on(SocketEvent.JOIN_REQUEST, ({ roomId, username, token }) => {
-		;(async () => {
+		; (async () => {
 			try {
 				// token-based rejoin (refresh-safe)
 				let dbUserId: string | null = null
@@ -95,7 +104,9 @@ io.on("connection", (socket) => {
 				}
 
 				// Create/find room
-				await Room.updateOne({ roomId }, { $setOnInsert: { roomId } }, { upsert: true })
+				const roomResult = await Room.updateOne({ roomId }, { $setOnInsert: { roomId } }, { upsert: true })
+
+
 
 				let dbUser = null as null | { _id: unknown; username: string }
 				if (dbUserId) {
@@ -158,7 +169,20 @@ io.on("connection", (socket) => {
 						}
 					}
 				}
+
 				const role = member.role as RoomRole
+
+				// Audit log for room creation (if this request created it)
+				if (roomResult.upsertedCount > 0) {
+					logAction({
+						roomId,
+						actorId: dbUserId!, // dbUserId is guaranteed not null here due to earlier checks
+						actorRole: role,
+						action: AuditAction.ROOM_CREATED,
+						targetType: "ROOM",
+						targetId: roomId,
+					})
+				}
 
 				// Check is username exist in the room (in-memory) for active connections
 				const isUsernameExist = userModel
@@ -168,6 +192,10 @@ io.on("connection", (socket) => {
 					io.to(socket.id).emit(SocketEvent.USERNAME_EXISTS)
 					return
 				}
+
+				// Detect if this is a reconnect (user already in room)
+				const existingSession = userModel.getUsersInRoom(roomId).find((u) => u.userId === dbUserId)
+				const isReconnect = !!existingSession
 
 				const user: User = {
 					userId: dbUserId,
@@ -182,7 +210,22 @@ io.on("connection", (socket) => {
 				}
 				userModel.addUser(user)
 				socket.join(roomId)
+				// Broadcast join only if not a silent reconnect/refresh (optional, user asked for AuditLog dedup primarily)
+				// But standard behavior is usually to broadcast join to update UI lists, but maybe not log it.
+				// User said: "Ensure USER_JOINED_ROOM is logged ONLY when: A user joins the room for the FIRST time in a session"
+
 				socket.broadcast.to(roomId).emit(SocketEvent.USER_JOINED, { user })
+
+				if (!isReconnect) {
+					logAction({
+						roomId,
+						actorId: dbUserId!,
+						actorRole: role,
+						action: AuditAction.USER_JOINED_ROOM,
+						targetType: "USER",
+						targetId: dbUserId!,
+					})
+				}
 
 				// attach role for connected users list by looking up DB roles
 				const users = userModel.getUsersInRoom(roomId)
@@ -224,15 +267,15 @@ io.on("connection", (socket) => {
 		userModel.removeUserBySocketId(socket.id)
 		socket.leave(roomId)
 
-		// Keep room state in sync (online status) for all clients
-		;(async () => {
-			try {
-				const roomState = await buildRoomState(roomId)
-				io.to(roomId).emit(SocketEvent.ROOM_UPDATED, roomState)
-			} catch (err) {
-				console.warn("failed to build room state", err)
-			}
-		})()
+			// Keep room state in sync (online status) for all clients
+			; (async () => {
+				try {
+					const roomState = await buildRoomState(roomId)
+					io.to(roomId).emit(SocketEvent.ROOM_UPDATED, roomState)
+				} catch (err) {
+					console.warn("failed to build room state", err)
+				}
+			})()
 	})
 
 	// Handle file actions
@@ -276,7 +319,7 @@ io.on("connection", (socket) => {
 	socket.on(
 		SocketEvent.DIRECTORY_CREATED,
 		({ parentDirId, newDirectory }) => {
-			;(async () => {
+			; (async () => {
 				const user = userModel.getUserBySocketId(socket.id)
 				if (!user) return
 				const roomId = user.roomId
@@ -292,7 +335,7 @@ io.on("connection", (socket) => {
 	)
 
 	socket.on(SocketEvent.DIRECTORY_UPDATED, ({ dirId, children }) => {
-		;(async () => {
+		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
@@ -307,7 +350,7 @@ io.on("connection", (socket) => {
 	})
 
 	socket.on(SocketEvent.DIRECTORY_RENAMED, ({ dirId, newName }) => {
-		;(async () => {
+		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
@@ -322,7 +365,7 @@ io.on("connection", (socket) => {
 	})
 
 	socket.on(SocketEvent.DIRECTORY_DELETED, ({ dirId }) => {
-		;(async () => {
+		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
@@ -334,7 +377,7 @@ io.on("connection", (socket) => {
 	})
 
 	socket.on(SocketEvent.FILE_CREATED, ({ parentDirId, newFile }) => {
-		;(async () => {
+		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
@@ -342,11 +385,21 @@ io.on("connection", (socket) => {
 			const role = user.role ?? RoomRole.USER
 			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_CREATED, { parentDirId, newFile })
+
+			logAction({
+				roomId,
+				actorId: user.userId,
+				actorRole: role,
+				action: AuditAction.FILE_CREATED,
+				targetType: "FILE",
+				targetId: newFile.id,
+				metadata: { fileName: newFile.name, parentDirId },
+			})
 		})()
 	})
 
 	socket.on(SocketEvent.FILE_UPDATED, ({ fileId, newContent }) => {
-		;(async () => {
+		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
@@ -357,11 +410,14 @@ io.on("connection", (socket) => {
 				fileId,
 				newContent,
 			})
+
+			// Optional: We might not want to log every single keystroke/update if it's too frequent.
+			// Reduced spam by removing log here.
 		})()
 	})
 
 	socket.on(SocketEvent.FILE_RENAMED, ({ fileId, newName }) => {
-		;(async () => {
+		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
@@ -371,17 +427,36 @@ io.on("connection", (socket) => {
 				fileId,
 				newName,
 			})
+
+			logAction({
+				roomId,
+				actorId: user.userId,
+				actorRole: role,
+				action: AuditAction.FILE_RENAMED,
+				targetType: "FILE",
+				targetId: fileId,
+				metadata: { fileName: newName }
+			})
 		})()
 	})
 
 	socket.on(SocketEvent.FILE_DELETED, ({ fileId }) => {
-		;(async () => {
+		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
 			const role = user.role ?? RoomRole.USER
 			if (!(await canManageFilesForUser(roomId, user.userId, role))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId })
+
+			logAction({
+				roomId,
+				actorId: user.userId,
+				actorRole: role,
+				action: AuditAction.FILE_DELETED,
+				targetType: "FILE",
+				targetId: fileId,
+			})
 		})()
 	})
 
@@ -518,7 +593,7 @@ io.on("connection", (socket) => {
 
 	// Handle cursor position and selection
 	socket.on(SocketEvent.TYPING_START, ({ cursorPosition, selectionStart, selectionEnd, fileId }) => {
-		;(async () => {
+		; (async () => {
 			const existing = userModel.getUserBySocketId(socket.id)
 			if (!existing?.roomId) return
 			const roomId = existing.roomId
@@ -540,7 +615,7 @@ io.on("connection", (socket) => {
 	})
 
 	socket.on(SocketEvent.TYPING_PAUSE, () => {
-		;(async () => {
+		; (async () => {
 			const existing = userModel.getUserBySocketId(socket.id)
 			if (!existing?.roomId) return
 			const roomId = existing.roomId
@@ -557,7 +632,7 @@ io.on("connection", (socket) => {
 
 	// Handle cursor movement without typing
 	socket.on(SocketEvent.CURSOR_MOVE, ({ cursorPosition, selectionStart, selectionEnd, fileId }) => {
-		;(async () => {
+		; (async () => {
 			const existing = userModel.getUserBySocketId(socket.id)
 			if (!existing?.roomId) return
 			const roomId = existing.roomId
@@ -579,7 +654,7 @@ io.on("connection", (socket) => {
 
 	// Track which file a user is currently viewing, even if they don't move the cursor.
 	socket.on(SocketEvent.ACTIVE_FILE_CHANGED, ({ fileId }) => {
-		;(async () => {
+		; (async () => {
 			const existing = userModel.getUserBySocketId(socket.id)
 			if (!existing?.roomId) return
 			const roomId = existing.roomId
@@ -597,7 +672,7 @@ io.on("connection", (socket) => {
 	})
 
 	socket.on(SocketEvent.REQUEST_DRAWING, () => {
-		;(async () => {
+		; (async () => {
 			const existing = userModel.getUserBySocketId(socket.id)
 			if (!existing?.roomId) return
 			const roomId = existing.roomId
@@ -607,7 +682,7 @@ io.on("connection", (socket) => {
 	})
 
 	socket.on(SocketEvent.SYNC_DRAWING, ({ drawingData, socketId }) => {
-		;(async () => {
+		; (async () => {
 			const existing = userModel.getUserBySocketId(socket.id)
 			if (!existing?.roomId) return
 			const roomId = existing.roomId
@@ -620,7 +695,7 @@ io.on("connection", (socket) => {
 	})
 
 	socket.on(SocketEvent.DRAWING_UPDATE, ({ snapshot }) => {
-		;(async () => {
+		; (async () => {
 			const existing = userModel.getUserBySocketId(socket.id)
 			if (!existing?.roomId) return
 			const roomId = existing.roomId
