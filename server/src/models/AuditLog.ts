@@ -9,6 +9,7 @@ const AuditLogSchema = new Schema(
         action: { type: String, enum: Object.values(AuditAction), required: true },
         targetType: { type: String, enum: ["ROOM", "FILE", "USER", "EXECUTION"], required: true },
         targetId: { type: String, required: false },
+        targetName: { type: String, required: false, index: true },
         metadata: { type: Schema.Types.Mixed, default: {} },
     },
     { timestamps: { createdAt: true, updatedAt: false } }, // Append-only, so no specific updatedAt needed, but mongoose might add it. Explicitly disabling updatedAt if desired or just leaving standard timestamps. User asked for createdAt default now. Standard timestamps handles createdAt.

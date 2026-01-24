@@ -532,6 +532,23 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             newName: string,
             sendToSocket: boolean = true,
         ): boolean => {
+            // Helper function to find old file name
+            const findFileName = (directory: FileSystemItem): string | null => {
+                if (directory.id === fileId) {
+                    return directory.name
+                }
+                if (directory.type === "directory" && directory.children) {
+                    for (const child of directory.children) {
+                        const found = findFileName(child)
+                        if (found) return found
+                    }
+                }
+                return null
+            }
+
+            // Find the old file name before renaming
+            const oldName = findFileName(fileStructure) || "Unknown"
+
             const renameInDirectory = (
                 directory: FileSystemItem,
             ): FileSystemItem => {
@@ -589,16 +606,34 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             if (!sendToSocket) return true
             socket.emit(SocketEvent.FILE_RENAMED, {
                 fileId,
+                oldName,
                 newName,
             })
 
             return true
         },
-        [activeFile?.id, socket],
+        [activeFile?.id, socket, fileStructure],
     )
 
     const deleteFile = useCallback(
         (fileId: string, sendToSocket: boolean = true) => {
+            // Helper function to find file name
+            const findFileName = (directory: FileSystemItem): string | null => {
+                if (directory.id === fileId) {
+                    return directory.name
+                }
+                if (directory.type === "directory" && directory.children) {
+                    for (const child of directory.children) {
+                        const found = findFileName(child)
+                        if (found) return found
+                    }
+                }
+                return null
+            }
+
+            // Find the file name before deleting
+            const fileName = findFileName(fileStructure) || "Unknown"
+
             // Recursive function to find and delete the file in nested directories
             const deleteFileFromDirectory = (
                 directory: FileSystemItem,
@@ -649,9 +684,9 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             toast.success("File deleted successfully")
 
             if (!sendToSocket) return
-            socket.emit(SocketEvent.FILE_DELETED, { fileId })
+            socket.emit(SocketEvent.FILE_DELETED, { fileId, fileName })
         },
-        [activeFile?.id, openFiles, socket],
+        [activeFile?.id, openFiles, socket, fileStructure],
     )
 
     const downloadFilesAndFolders = () => {

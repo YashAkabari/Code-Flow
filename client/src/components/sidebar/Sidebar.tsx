@@ -13,7 +13,7 @@ import { MdOutlineDraw } from "react-icons/md"
 import cn from "classnames"
 import { Tooltip } from 'react-tooltip'
 import { useEffect, useState } from 'react'
-import { tooltipStyles } from "./tooltipStyles"
+import { tooltipStyles, buttonStyles } from "./tooltipStyles"
 import ActivityLogs from "@/components/AuditLogs/ActivityLogs"
 
 function Sidebar() {
@@ -117,13 +117,28 @@ function Sidebar() {
 
                 {/* Activity Logs Button - Only for Owner/Admin */}
                 {(currentUser.role === "ADMIN" || currentUser.role === "OWNER") && (
-                    <button
-                        className="flex h-[42px] w-[42px] items-center justify-center rounded-lg text-gray-400 hover:bg-darkHover hover:text-white"
-                        onClick={() => setShowActivityLogs(true)}
-                        title="Activity Logs"
-                    >
-                        <IoEye size={26} />
-                    </button>
+                    <div className="relative flex flex-col items-center">
+                        <button
+                            className={`${buttonStyles.base} ${buttonStyles.hover}`}
+                            onClick={() => setShowActivityLogs(true)}
+                            data-tooltip-id="activity-logs-tooltip"
+                            data-tooltip-content="Activity Logs"
+                        >
+                            <div className="flex items-center justify-center">
+                                <IoEye size={28} />
+                            </div>
+                        </button>
+                        <Tooltip
+                            id="activity-logs-tooltip"
+                            place="right"
+                            offset={25}
+                            className="!z-50"
+                            style={tooltipStyles}
+                            noArrow={false}
+                            positionStrategy="fixed"
+                            float={true}
+                        />
+                    </div>
                 )}
 
                 {/* Button to change activity state coding or drawing */}

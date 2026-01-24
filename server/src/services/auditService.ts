@@ -12,6 +12,7 @@ interface LogActionParams {
     action: string | import("../types/audit").AuditAction
     targetType: "ROOM" | "FILE" | "USER" | "EXECUTION"
     targetId?: string | mongoose.Types.ObjectId
+    targetName?: string
     metadata?: Record<string, any>
 }
 
@@ -28,7 +29,9 @@ export const logAction = async (params: LogActionParams) => {
             action: params.action,
             targetType: params.targetType,
             targetId: params.targetId?.toString(),
+            targetName: params.targetName,
             metadata: params.metadata,
+            
         })
 
         auditEmitter.emit("log", log)

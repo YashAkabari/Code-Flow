@@ -90,10 +90,10 @@ export function initSocket(io: Server) {
             socket.broadcast.to(roomId).emit(SocketEvent.FILE_RENAMED, { fileId, newName })
         })
 
-        socket.on(SocketEvent.FILE_DELETED, ({ fileId }) => {
+        socket.on(SocketEvent.FILE_DELETED, ({ fileId, fileName }) => {
             const roomId = userModel.getRoomId(socket.id)
             if (!roomId) return
-            socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId })
+            socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId, fileName })
         })
 
         // User presence

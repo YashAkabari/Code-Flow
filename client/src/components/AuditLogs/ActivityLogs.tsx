@@ -98,7 +98,14 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
             case AuditAction.USER_JOINED_ROOM: return `${actor} joined the room`
             case AuditAction.FILE_CREATED: return `${actor} created ${target}`
             case AuditAction.FILE_UPDATED: return `${actor} updated ${target}`
-            case AuditAction.FILE_RENAMED: return `${actor} renamed ${target}`
+            case AuditAction.FILE_RENAMED: {
+                // Check if we have oldName and newName in metadata for detailed display
+                if (log.metadata?.oldName && log.metadata?.newName) {
+                    return `${actor} renamed ${log.metadata.oldName} → ${log.metadata.newName}`
+                }
+                // Fallback to targetName which already contains "old → new"
+                return `${actor} renamed ${target}`
+            }
             case AuditAction.FILE_DELETED: return `${actor} deleted ${target}`
             case AuditAction.ROLE_CHANGED: return `${actor} updated roles`
             case AuditAction.ROLE_PROMOTED:

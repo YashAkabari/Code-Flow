@@ -93,6 +93,7 @@ router.post("/execute", async (req: Request, res: Response) => {
 				actorRole: "USER", // approximate, we don't verify role here
 				action: AuditAction.CODE_EXECUTED,
 				targetType: "EXECUTION",
+				targetName: fileName,
 				metadata: { language, executionTime, fileName },
 			})
 		}

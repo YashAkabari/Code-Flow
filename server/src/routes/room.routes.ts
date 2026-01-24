@@ -175,6 +175,7 @@ router.post(
 			action: AuditAction.ROLE_PROMOTED,
 			targetType: "USER",
 			targetId: targetUserId,
+			targetName: targetUser.username,
 			metadata: { oldRole, newRole: RoomRole.ADMIN, targetUserName: targetUser.username },
 		})
 
@@ -215,6 +216,7 @@ router.post(
 			action: AuditAction.ROLE_DEMOTED,
 			targetType: "USER",
 			targetId: targetUserId,
+			targetName: targetUser.username,
 			metadata: { oldRole, newRole: RoomRole.USER, targetUserName: targetUser.username },
 		})
 
@@ -253,6 +255,7 @@ router.delete(
 			action: AuditAction.USER_REMOVED_FROM_ROOM,
 			targetType: "USER",
 			targetId: targetUserId,
+			targetName: targetUser.username,
 			metadata: { targetUserName: targetUser.username },
 		})
 
@@ -307,6 +310,7 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 		action: AuditAction.OWNERSHIP_TRANSFERRED,
 		targetType: "USER",
 		targetId: targetUserId,
+		targetName: targetUser.username,
 		metadata: { oldRole: RoomRole.ADMIN, newRole: RoomRole.OWNER, targetUserName: targetUser.username, oldOwnerId: currentOwner.userId },
 	})
 
@@ -419,6 +423,7 @@ router.post(
 			action: AuditAction.OWNERSHIP_TRANSFERRED,
 			targetType: "USER",
 			targetId: targetUserId,
+			targetName: targetUser.username,
 			metadata: { oldRole: RoomRole.ADMIN, newRole: RoomRole.OWNER, targetUserName: targetUser.username, oldOwnerId: currentOwner.userId },
 		})
 

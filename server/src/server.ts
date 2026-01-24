@@ -393,6 +393,7 @@ io.on("connection", (socket) => {
 				action: AuditAction.FILE_CREATED,
 				targetType: "FILE",
 				targetId: newFile.id,
+				targetName: newFile.name,
 				metadata: { fileName: newFile.name, parentDirId },
 			})
 		})()
@@ -416,7 +417,7 @@ io.on("connection", (socket) => {
 		})()
 	})
 
-	socket.on(SocketEvent.FILE_RENAMED, ({ fileId, newName }) => {
+	socket.on(SocketEvent.FILE_RENAMED, ({ fileId, oldName, newName }) => {
 		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
@@ -435,19 +436,20 @@ io.on("connection", (socket) => {
 				action: AuditAction.FILE_RENAMED,
 				targetType: "FILE",
 				targetId: fileId,
-				metadata: { fileName: newName }
+				targetName: `${oldName} → ${newName}`,
+				metadata: { oldName, newName, fileName: newName }
 			})
 		})()
 	})
 
-	socket.on(SocketEvent.FILE_DELETED, ({ fileId }) => {
+	socket.on(SocketEvent.FILE_DELETED, ({ fileId , fileName}) => {
 		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
 			const roomId = user.roomId
 			const role = user.role ?? RoomRole.USER
 			if (!(await canManageFilesForUser(roomId, user.userId, role))) return
-			socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId })
+			socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId, fileName })
 
 			logAction({
 				roomId,
@@ -456,6 +458,8 @@ io.on("connection", (socket) => {
 				action: AuditAction.FILE_DELETED,
 				targetType: "FILE",
 				targetId: fileId,
+				targetName: fileName,
+				metadata: { fileName: fileName },
 			})
 		})()
 	})
