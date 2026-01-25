@@ -318,7 +318,7 @@ io.on("connection", (socket) => {
 
 	socket.on(
 		SocketEvent.DIRECTORY_CREATED,
-		({ parentDirId, newDirectory }) => {
+		({ parentDirId, newDirectory, parentDirName }) => {
 			; (async () => {
 				const user = userModel.getUserBySocketId(socket.id)
 				if (!user) return
@@ -329,6 +329,21 @@ io.on("connection", (socket) => {
 				socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_CREATED, {
 					parentDirId,
 					newDirectory,
+				})
+
+				logAction({
+					roomId,
+					actorId: user.userId,
+					actorRole: role,
+					action: AuditAction.DIRECTORY_CREATED,
+					targetType: "DIRECTORY",
+					targetId: newDirectory?.id,
+					targetName: newDirectory?.name,
+					metadata: {
+						parentDirId,
+						parentDirName,
+						directoryName: newDirectory?.name,
+					},
 				})
 			})()
 		}
@@ -349,7 +364,7 @@ io.on("connection", (socket) => {
 		})()
 	})
 
-	socket.on(SocketEvent.DIRECTORY_RENAMED, ({ dirId, newName }) => {
+	socket.on(SocketEvent.DIRECTORY_RENAMED, ({ dirId, newName, newDirName, oldName }) => {
 		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
@@ -357,14 +372,30 @@ io.on("connection", (socket) => {
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
 			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
+			const nextName = newName ?? newDirName
+				const metadata: Record<string, string> = {}
+				if (oldName) metadata.oldName = oldName
+				if (nextName) metadata.newName = nextName
+
 			socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_RENAMED, {
 				dirId,
-				newName,
+				newName: nextName,
+			})
+
+			logAction({
+				roomId,
+				actorId: user.userId,
+				actorRole: role,
+				action: AuditAction.DIRECTORY_RENAMED,
+				targetType: "DIRECTORY",
+				targetId: dirId,
+				targetName: nextName ?? oldName,
+					metadata: Object.keys(metadata).length ? metadata : undefined,
 			})
 		})()
 	})
 
-	socket.on(SocketEvent.DIRECTORY_DELETED, ({ dirId }) => {
+	socket.on(SocketEvent.DIRECTORY_DELETED, ({ dirId, dirName }) => {
 		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
@@ -372,11 +403,23 @@ io.on("connection", (socket) => {
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
 			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
+
 			socket.broadcast.to(roomId).emit(SocketEvent.DIRECTORY_DELETED, { dirId })
+
+			logAction({
+				roomId,
+				actorId: user.userId,
+				actorRole: role,
+				action: AuditAction.DIRECTORY_DELETED,
+				targetType: "DIRECTORY",
+				targetId: dirId,
+				targetName: dirName,
+				metadata: dirName ? { directoryName: dirName } : undefined,
+			})
 		})()
 	})
 
-	socket.on(SocketEvent.FILE_CREATED, ({ parentDirId, newFile }) => {
+	socket.on(SocketEvent.FILE_CREATED, ({ parentDirId, newFile, parentDirName }) => {
 		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
@@ -394,7 +437,7 @@ io.on("connection", (socket) => {
 				targetType: "FILE",
 				targetId: newFile.id,
 				targetName: newFile.name,
-				metadata: { fileName: newFile.name, parentDirId },
+				metadata: { fileName: newFile.name, parentDirId, parentDirName },
 			})
 		})()
 	})
@@ -442,7 +485,7 @@ io.on("connection", (socket) => {
 		})()
 	})
 
-	socket.on(SocketEvent.FILE_DELETED, ({ fileId , fileName}) => {
+	socket.on(SocketEvent.FILE_DELETED, ({ fileId , fileName, parentDirName }) => {
 		; (async () => {
 			const user = userModel.getUserBySocketId(socket.id)
 			if (!user) return
@@ -459,7 +502,7 @@ io.on("connection", (socket) => {
 				targetType: "FILE",
 				targetId: fileId,
 				targetName: fileName,
-				metadata: { fileName: fileName },
+				metadata: { fileName: fileName, parentDirName },
 			})
 		})()
 	})

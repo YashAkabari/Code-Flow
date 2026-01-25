@@ -4,10 +4,13 @@ export enum AuditAction {
     ROOM_CREATED = "ROOM_CREATED",
     USER_JOINED_ROOM = "USER_JOINED_ROOM",
     USER_REMOVED_FROM_ROOM = "USER_REMOVED_FROM_ROOM",
+    DIRECTORY_CREATED = "DIRECTORY_CREATED",
     FILE_CREATED = "FILE_CREATED",
     FILE_UPDATED = "FILE_UPDATED",
     FILE_RENAMED = "FILE_RENAMED",
     FILE_DELETED = "FILE_DELETED",
+    DIRECTORY_RENAMED = "DIRECTORY_RENAMED",
+    DIRECTORY_DELETED = "DIRECTORY_DELETED",
     CODE_EXECUTED = "CODE_EXECUTED",
     ROLE_PROMOTED = "ROLE_PROMOTED",
     ROLE_DEMOTED = "ROLE_DEMOTED",
@@ -26,7 +29,7 @@ export interface AuditLog {
     actorName: string // Flattened helper
     actorRole: RoomRole
     action: string
-    targetType: "ROOM" | "FILE" | "USER" | "EXECUTION"
+    targetType: "ROOM" | "FILE" | "DIRECTORY" | "USER" | "EXECUTION"
     targetId?: string
     targetName?: string // Populated helper
     metadata?: Record<string, any>

@@ -160,6 +160,9 @@ function FileContextProvider({ children }: { children: ReactNode }) {
 
             if (!parentDirId) parentDirId = fileStructure.id
 
+            const parentDir = findParentDirectory(fileStructure, parentDirId)
+            const parentDirName = parentDir?.name
+
             const addDirectoryToParent = (
                 directory: FileSystemItem,
             ): FileSystemItem => {
@@ -189,6 +192,7 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             socket.emit(SocketEvent.DIRECTORY_CREATED, {
                 parentDirId,
                 newDirectory,
+                parentDirName,
             })
 
             return newDirectory.id
@@ -252,6 +256,9 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             newDirName: string,
             sendToSocket: boolean = true,
         ): boolean => {
+            const existingDir = getFileById(fileStructure, dirId)
+            const oldName = existingDir?.name
+
             const renameInDirectory = (
                 directory: FileSystemItem,
             ): FileSystemItem | null => {
@@ -303,7 +310,8 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             if (!sendToSocket) return true
             socket.emit(SocketEvent.DIRECTORY_RENAMED, {
                 dirId,
-                newDirName,
+                newName: newDirName,
+                oldName,
             })
 
             return true
@@ -313,6 +321,9 @@ function FileContextProvider({ children }: { children: ReactNode }) {
 
     const deleteDirectory = useCallback(
         (dirId: string, sendToSocket: boolean = true) => {
+            const existingDir = getFileById(fileStructure, dirId)
+            const dirName = existingDir?.name
+
             const deleteFromDirectory = (
                 directory: FileSystemItem,
             ): FileSystemItem | null => {
@@ -339,9 +350,9 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             )
 
             if (!sendToSocket) return
-            socket.emit(SocketEvent.DIRECTORY_DELETED, { dirId })
+            socket.emit(SocketEvent.DIRECTORY_DELETED, { dirId, dirName })
         },
-        [socket],
+        [socket, fileStructure],
     )
 
     const openFile = (fileId: Id) => {
@@ -410,6 +421,7 @@ function FileContextProvider({ children }: { children: ReactNode }) {
 
             const parentDir = findParentDirectory(fileStructure, parentDirId)
             if (!parentDir) throw new Error("Parent directory not found")
+            const parentDirName = parentDir.name
 
             let newFile: FileSystemItem
 
@@ -469,6 +481,7 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             socket.emit(SocketEvent.FILE_CREATED, {
                 parentDirId,
                 newFile,
+                parentDirName,
             })
 
             return newFile.id
@@ -618,15 +631,20 @@ function FileContextProvider({ children }: { children: ReactNode }) {
     const deleteFile = useCallback(
         (fileId: string, sendToSocket: boolean = true) => {
             // Helper function to find file name
+            let parentDirName: string | undefined
             const findFileName = (directory: FileSystemItem): string | null => {
-                if (directory.id === fileId) {
-                    return directory.name
-                }
                 if (directory.type === "directory" && directory.children) {
                     for (const child of directory.children) {
+                        if (child.id === fileId) {
+                            parentDirName = directory.name
+                            return child.name
+                        }
                         const found = findFileName(child)
                         if (found) return found
                     }
+                }
+                if (directory.id === fileId) {
+                    return directory.name
                 }
                 return null
             }
@@ -684,7 +702,7 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             toast.success("File deleted successfully")
 
             if (!sendToSocket) return
-            socket.emit(SocketEvent.FILE_DELETED, { fileId, fileName })
+            socket.emit(SocketEvent.FILE_DELETED, { fileId, fileName, parentDirName })
         },
         [activeFile?.id, openFiles, socket, fileStructure],
     )

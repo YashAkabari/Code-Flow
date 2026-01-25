@@ -504,12 +504,20 @@ router.get("/rooms/:roomId/audit-logs", requireJwtAuth, async (req: AuthedReques
 
 		const total = await AuditLogModel.countDocuments({ roomId })
 
-		const formattedLogs = logs.map((log: any) => ({
-			...log,
-			actorName: log.actorId?.username || "Unknown",
-			targetName: log.metadata?.fileName || log.metadata?.username || log.targetId,
-			actorId: log.actorId?._id || log.actorId, // Ensure actorId remains an ID string/object if needed by frontend, though frontend uses actorName
-		}))
+		const formattedLogs = logs.map((log: any) => {
+			const targetName =
+				log.targetName ??
+				log.metadata?.fileName ??
+				log.metadata?.directoryName ??
+				log.metadata?.username
+
+			return {
+				...log,
+				actorName: log.actorId?.username || "Unknown",
+				targetName,
+				actorId: log.actorId?._id || log.actorId, // Ensure actorId remains an ID string/object if needed by frontend, though frontend uses actorName
+			}
+		})
 
 		return res.json({ logs: formattedLogs, total, limit, skip })
 	} catch (err) {

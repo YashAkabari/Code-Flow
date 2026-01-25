@@ -7,7 +7,7 @@ const AuditLogSchema = new Schema(
         actorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
         actorRole: { type: String, enum: ["OWNER", "ADMIN", "USER"], required: true },
         action: { type: String, enum: Object.values(AuditAction), required: true },
-        targetType: { type: String, enum: ["ROOM", "FILE", "USER", "EXECUTION"], required: true },
+        targetType: { type: String, enum: ["ROOM", "FILE", "DIRECTORY", "USER", "EXECUTION"], required: true },
         targetId: { type: String, required: false },
         targetName: { type: String, required: false, index: true },
         metadata: { type: Schema.Types.Mixed, default: {} },

@@ -77,8 +77,11 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
         switch (action) {
             case AuditAction.ROOM_CREATED: return "🎉"
             case AuditAction.USER_JOINED_ROOM: return "👋"
+            case AuditAction.DIRECTORY_CREATED: return "📁"
             case AuditAction.FILE_CREATED: return "📄"
             case AuditAction.FILE_DELETED: return "🗑️"
+            case AuditAction.DIRECTORY_RENAMED: return "📁"
+            case AuditAction.DIRECTORY_DELETED: return "🗑️"
             case AuditAction.ROLE_CHANGED: return "👮‍♂️"
             case AuditAction.ROLE_PROMOTED: return "⬆️"
             case AuditAction.ROLE_DEMOTED: return "⬇️"
@@ -91,12 +94,20 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
 
     const formatAction = (log: AuditLog) => {
         const actor = log.actorName || "Unknown"
-        const target = log.targetName || log.metadata?.fileName || log.metadata?.username || "something"
+        const target = log.targetName || log.metadata?.fileName || log.metadata?.directoryName || log.metadata?.username || "something"
 
         switch (log.action) {
             case AuditAction.ROOM_CREATED: return `${actor} created the room`
             case AuditAction.USER_JOINED_ROOM: return `${actor} joined the room`
-            case AuditAction.FILE_CREATED: return `${actor} created ${target}`
+            case AuditAction.DIRECTORY_CREATED: {
+                const dirName = log.targetName || log.metadata?.directoryName || "folder"
+                const parentDir = log.metadata?.parentDirName
+                return parentDir ? `${actor} created folder ${dirName} in ${parentDir}` : `${actor} created folder ${dirName}`
+            }
+            case AuditAction.FILE_CREATED: {
+                const parentDir = log.metadata?.parentDirName
+                return parentDir ? `${actor} created ${target} in ${parentDir}` : `${actor} created ${target}`
+            }
             case AuditAction.FILE_UPDATED: return `${actor} updated ${target}`
             case AuditAction.FILE_RENAMED: {
                 // Check if we have oldName and newName in metadata for detailed display
@@ -106,7 +117,26 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
                 // Fallback to targetName which already contains "old → new"
                 return `${actor} renamed ${target}`
             }
-            case AuditAction.FILE_DELETED: return `${actor} deleted ${target}`
+            case AuditAction.FILE_DELETED: {
+                const parentDir = log.metadata?.parentDirName
+                return parentDir ? `${actor} deleted ${target} from ${parentDir}` : `${actor} deleted ${target}`
+            }
+            case AuditAction.DIRECTORY_RENAMED: {
+                const nameFallback = log.targetName || log.metadata?.directoryName
+                const oldName = log.metadata?.oldName ?? nameFallback
+                const newName = log.metadata?.newName ?? log.targetName ?? nameFallback
+                if (oldName && newName) {
+                    return `${actor} renamed folder ${oldName} → ${newName}`
+                }
+                if (newName) {
+                    return `${actor} renamed a folder to ${newName}`
+                }
+                return `${actor} renamed a folder`
+            }
+            case AuditAction.DIRECTORY_DELETED: {
+                const dirName = log.targetName || log.metadata?.directoryName || log.metadata?.oldName
+                return dirName ? `${actor} deleted folder ${dirName}` : `${actor} deleted a folder`
+            }
             case AuditAction.ROLE_CHANGED: return `${actor} updated roles`
             case AuditAction.ROLE_PROMOTED:
                 return `${actor} promoted ${log.metadata?.targetUserName || "user"} to ${log.metadata?.newRole}`

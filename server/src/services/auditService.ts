@@ -10,7 +10,7 @@ interface LogActionParams {
     actorId: string | mongoose.Types.ObjectId
     actorRole: RoomRole | string
     action: string | import("../types/audit").AuditAction
-    targetType: "ROOM" | "FILE" | "USER" | "EXECUTION"
+    targetType: "ROOM" | "FILE" | "DIRECTORY" | "USER" | "EXECUTION"
     targetId?: string | mongoose.Types.ObjectId
     targetName?: string
     metadata?: Record<string, any>
