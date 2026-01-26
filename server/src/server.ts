@@ -267,15 +267,32 @@ io.on("connection", (socket) => {
 		userModel.removeUserBySocketId(socket.id)
 		socket.leave(roomId)
 
-			// Keep room state in sync (online status) for all clients
-			; (async () => {
-				try {
-					const roomState = await buildRoomState(roomId)
-					io.to(roomId).emit(SocketEvent.ROOM_UPDATED, roomState)
-				} catch (err) {
-					console.warn("failed to build room state", err)
-				}
-			})()
+		// Keep room state and audit logs in sync for all clients
+		; (async () => {
+			try {
+				const member = await RoomMember.findOne({ roomId, userId: user.userId }).lean()
+				const role = (member?.role as RoomRole) ?? user.role ?? RoomRole.USER
+				await logAction({
+					roomId,
+					actorId: user.userId,
+					actorRole: role,
+					action: AuditAction.USER_LEFT_ROOM,
+					targetType: "USER",
+					targetId: user.userId,
+					targetName: user.username,
+					metadata: { username: user.username },
+				})
+			} catch (err) {
+				console.warn("failed to log user leave", err)
+			}
+
+			try {
+				const roomState = await buildRoomState(roomId)
+				io.to(roomId).emit(SocketEvent.ROOM_UPDATED, roomState)
+			} catch (err) {
+				console.warn("failed to build room state", err)
+			}
+		})()
 	})
 
 	// Handle file actions

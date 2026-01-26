@@ -77,6 +77,7 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
         switch (action) {
             case AuditAction.ROOM_CREATED: return "🎉"
             case AuditAction.USER_JOINED_ROOM: return "👋"
+            case AuditAction.USER_LEFT_ROOM: return "🚪"
             case AuditAction.DIRECTORY_CREATED: return "📁"
             case AuditAction.FILE_CREATED: return "📄"
             case AuditAction.FILE_DELETED: return "🗑️"
@@ -99,6 +100,7 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
         switch (log.action) {
             case AuditAction.ROOM_CREATED: return `${actor} created the room`
             case AuditAction.USER_JOINED_ROOM: return `${actor} joined the room`
+            case AuditAction.USER_LEFT_ROOM: return `${actor} left the room`
             case AuditAction.DIRECTORY_CREATED: {
                 const dirName = log.targetName || log.metadata?.directoryName || "folder"
                 const parentDir = log.metadata?.parentDirName

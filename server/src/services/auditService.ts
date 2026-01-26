@@ -31,10 +31,24 @@ export const logAction = async (params: LogActionParams) => {
             targetId: params.targetId?.toString(),
             targetName: params.targetName,
             metadata: params.metadata,
-            
         })
 
-        auditEmitter.emit("log", log)
+        // Populate actor name for real-time socket payloads so UI avoids "Unknown"
+        const populated = await log.populate<{ actorId: { _id: mongoose.Types.ObjectId; username?: string } }>("actorId", "username")
+        const doc = populated.toObject()
+        const actorName = populated.actorId?.username || "Unknown"
+        const targetName =
+            doc.targetName ||
+            doc.metadata?.fileName ||
+            doc.metadata?.directoryName ||
+            doc.metadata?.username
+
+        auditEmitter.emit("log", {
+            ...doc,
+            actorName,
+            targetName,
+            actorId: (populated.actorId as unknown as { _id?: mongoose.Types.ObjectId })?._id || doc.actorId,
+        })
     } catch (err) {
         console.error("Failed to write audit log:", err)
     }
