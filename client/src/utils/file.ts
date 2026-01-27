@@ -70,6 +70,50 @@ export const getFileById = (
     return findFile(fileStructure)
 }
 
+/**
+ * Get the full path of a file/directory from root.
+ * Example: root/src/utils/file.ts → "src/utils/file.ts"
+ */
+export const getFullPath = (
+    fileStructure: FileSystemItem,
+    targetId: Id,
+    rootName: string = "root",
+): string | null => {
+    const path: string[] = []
+
+    const traverse = (item: FileSystemItem): boolean => {
+        if (item.id === targetId) {
+            // Found target, don't include root in path
+            return true
+        }
+
+        if (item.type === "directory" && item.children) {
+            for (const child of item.children) {
+                if (traverse(child)) {
+                    // Add current item's name to path only if it's not root
+                    if (item.name !== rootName) {
+                        path.unshift(item.name)
+                    }
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    if (traverse(fileStructure)) {
+        // Add the target item's name to the path
+        const target = getFileById(fileStructure, targetId)
+        if (target) {
+            path.push(target.name)
+            return path.join("/")
+        }
+    }
+
+    return null
+}
+
 export const sortFileSystemItem = (item: FileSystemItem): FileSystemItem => {
     // Recursively sort children if it's a directory
     if (item.type === "directory" && item.children) {

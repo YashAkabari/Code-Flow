@@ -51,6 +51,16 @@ router.patch("/rooms/:roomId/chat-mode", requireJwtAuth, async (req: AuthedReque
 
 	await Room.updateOne({ roomId }, { $set: { chatMode: chatMode as ChatMode } }, { upsert: true })
 
+	logAction({
+		roomId,
+		actorId: req.auth.sub,
+		actorRole,
+		action: AuditAction.CHAT_MODE_CHANGED,
+		targetType: "ROOM",
+		targetId: roomId,
+		metadata: { mode: chatMode },
+	})
+
 	const io = getIo(req)
 	const room = await emitRoomUpdated(io, roomId)
 	return res.json(room)
@@ -71,6 +81,16 @@ router.patch("/rooms/:roomId/file-mode", requireJwtAuth, async (req: AuthedReque
 	await Room.updateOne({ roomId }, { $set: { fileMode: fileMode as FileMode } }, { upsert: true })
 	setRoomFileMode(roomId, fileMode as FileMode)
 
+	logAction({
+		roomId,
+		actorId: req.auth.sub,
+		actorRole,
+		action: AuditAction.FILE_MODE_CHANGED,
+		targetType: "ROOM",
+		targetId: roomId,
+		metadata: { mode: fileMode },
+	})
+
 	const io = getIo(req)
 	const room = await emitRoomUpdated(io, roomId)
 	return res.json(room)
@@ -90,6 +110,16 @@ router.patch("/rooms/:roomId/drawing-mode", requireJwtAuth, async (req: AuthedRe
 
 	await Room.updateOne({ roomId }, { $set: { drawingMode: drawingMode as DrawingMode } }, { upsert: true })
 	setRoomDrawingMode(roomId, drawingMode as DrawingMode)
+
+	logAction({
+		roomId,
+		actorId: req.auth.sub,
+		actorRole,
+		action: AuditAction.DRAWING_MODE_CHANGED,
+		targetType: "ROOM",
+		targetId: roomId,
+		metadata: { mode: drawingMode },
+	})
 
 	const io = getIo(req)
 	const room = await emitRoomUpdated(io, roomId)
@@ -351,22 +381,64 @@ router.patch("/rooms/:roomId/members/:userId/permissions", requireJwtAuth, async
 	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
 	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
 
-	const targetMember = await RoomMember.findOne({ roomId, userId })
+	const targetMember = await RoomMember.findOne({ roomId, userId }).populate("userId")
 	if (!targetMember) return res.status(404).json({ error: "target_not_found" })
 	const targetRole = (targetMember.role as RoomRole) ?? RoomRole.USER
 	if (!canManageMemberPermissions(actorRole, targetRole)) return res.status(403).json({ error: "forbidden" })
 
+	const targetUser = targetMember.userId as unknown as { username: string }
+
 	if (chatPermission !== undefined) {
 		targetMember.chatPermission = chatPermission as ManualPermission
+		logAction({
+			roomId,
+			actorId: req.auth.sub,
+			actorRole,
+			action: AuditAction.CHAT_PERMISSION_CHANGED,
+			targetType: "USER",
+			targetId: userId,
+			targetName: targetUser.username,
+			metadata: { permission: "chat", value: chatPermission, username: targetUser.username },
+		})
 	}
 	if (filePermission !== undefined) {
 		targetMember.filePermission = filePermission as ManualPermission
+		logAction({
+			roomId,
+			actorId: req.auth.sub,
+			actorRole,
+			action: AuditAction.FILE_PERMISSION_CHANGED,
+			targetType: "USER",
+			targetId: userId,
+			targetName: targetUser.username,
+			metadata: { permission: "file", value: filePermission, username: targetUser.username },
+		})
 	}
 	if (fileManagePermission !== undefined) {
 		; (targetMember as unknown as { fileManagePermission: ManualPermission }).fileManagePermission = fileManagePermission as ManualPermission
+		logAction({
+			roomId,
+			actorId: req.auth.sub,
+			actorRole,
+			action: AuditAction.FILE_MANAGE_PERMISSION_CHANGED,
+			targetType: "USER",
+			targetId: userId,
+			targetName: targetUser.username,
+			metadata: { permission: "fileManage", value: fileManagePermission, username: targetUser.username },
+		})
 	}
 	if (drawingPermission !== undefined) {
 		targetMember.drawingPermission = drawingPermission as ManualPermission
+		logAction({
+			roomId,
+			actorId: req.auth.sub,
+			actorRole,
+			action: AuditAction.DRAWING_PERMISSION_CHANGED,
+			targetType: "USER",
+			targetId: userId,
+			targetName: targetUser.username,
+			metadata: { permission: "drawing", value: drawingPermission, username: targetUser.username },
+		})
 	}
 	await targetMember.save()
 

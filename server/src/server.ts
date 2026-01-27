@@ -348,6 +348,7 @@ io.on("connection", (socket) => {
 					newDirectory,
 				})
 
+				const fullPath = parentDirName ? `${parentDirName}/${newDirectory?.name}` : newDirectory?.name
 				logAction({
 					roomId,
 					actorId: user.userId,
@@ -355,11 +356,12 @@ io.on("connection", (socket) => {
 					action: AuditAction.DIRECTORY_CREATED,
 					targetType: "DIRECTORY",
 					targetId: newDirectory?.id,
-					targetName: newDirectory?.name,
+					targetName: fullPath,
 					metadata: {
 						parentDirId,
 						parentDirName,
 						directoryName: newDirectory?.name,
+						fullPath,
 					},
 				})
 			})()
@@ -399,6 +401,12 @@ io.on("connection", (socket) => {
 				newName: nextName,
 			})
 
+			// oldName from client is already full path, compute newFullPath by replacing last segment
+			const oldFullPath = oldName
+			const newFullPath = oldFullPath ? oldFullPath.substring(0, oldFullPath.lastIndexOf("/") + 1) + nextName : nextName
+				metadata.oldFullPath = oldFullPath
+				metadata.newFullPath = newFullPath
+
 			logAction({
 				roomId,
 				actorId: user.userId,
@@ -406,7 +414,7 @@ io.on("connection", (socket) => {
 				action: AuditAction.DIRECTORY_RENAMED,
 				targetType: "DIRECTORY",
 				targetId: dirId,
-				targetName: nextName ?? oldName,
+				targetName: `${oldFullPath} → ${newFullPath}`,
 					metadata: Object.keys(metadata).length ? metadata : undefined,
 			})
 		})()
@@ -446,6 +454,7 @@ io.on("connection", (socket) => {
 			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_CREATED, { parentDirId, newFile })
 
+			const fileFullPath = parentDirName ? `${parentDirName}/${newFile.name}` : newFile.name
 			logAction({
 				roomId,
 				actorId: user.userId,
@@ -453,8 +462,8 @@ io.on("connection", (socket) => {
 				action: AuditAction.FILE_CREATED,
 				targetType: "FILE",
 				targetId: newFile.id,
-				targetName: newFile.name,
-				metadata: { fileName: newFile.name, parentDirId, parentDirName },
+				targetName: fileFullPath,
+				metadata: { fileName: newFile.name, parentDirId, parentDirName, fullPath: fileFullPath },
 			})
 		})()
 	})
@@ -489,6 +498,9 @@ io.on("connection", (socket) => {
 				newName,
 			})
 
+			// oldName from client is already full path, compute newFullPath by replacing last segment
+			const oldFullPath = oldName
+			const newFullPath = oldFullPath.substring(0, oldFullPath.lastIndexOf("/") + 1) + newName
 			logAction({
 				roomId,
 				actorId: user.userId,
@@ -496,8 +508,8 @@ io.on("connection", (socket) => {
 				action: AuditAction.FILE_RENAMED,
 				targetType: "FILE",
 				targetId: fileId,
-				targetName: `${oldName} → ${newName}`,
-				metadata: { oldName, newName, fileName: newName }
+				targetName: `${oldFullPath} → ${newFullPath}`,
+				metadata: { oldName: oldFullPath, newName, fileName: newName, oldFullPath, newFullPath }
 			})
 		})()
 	})
@@ -511,6 +523,8 @@ io.on("connection", (socket) => {
 			if (!(await canManageFilesForUser(roomId, user.userId, role))) return
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId, fileName })
 
+			// fileName from client is already full path
+			const fileFullPath = fileName
 			logAction({
 				roomId,
 				actorId: user.userId,
@@ -518,8 +532,8 @@ io.on("connection", (socket) => {
 				action: AuditAction.FILE_DELETED,
 				targetType: "FILE",
 				targetId: fileId,
-				targetName: fileName,
-				metadata: { fileName: fileName, parentDirName },
+				targetName: fileFullPath,
+				metadata: { fileName: fileFullPath, parentDirName, fullPath: fileFullPath },
 			})
 		})()
 	})

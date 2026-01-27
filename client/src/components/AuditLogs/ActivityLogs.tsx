@@ -89,6 +89,13 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
             case AuditAction.OWNERSHIP_TRANSFERRED: return "👑"
             case AuditAction.CODE_EXECUTED: return "🚀"
             case AuditAction.USER_REMOVED_FROM_ROOM: return "🚫"
+            case AuditAction.CHAT_MODE_CHANGED: return "💬"
+            case AuditAction.FILE_MODE_CHANGED: return "📂"
+            case AuditAction.DRAWING_MODE_CHANGED: return "🎨"
+            case AuditAction.CHAT_PERMISSION_CHANGED: return "💬"
+            case AuditAction.FILE_PERMISSION_CHANGED: return "📄"
+            case AuditAction.FILE_MANAGE_PERMISSION_CHANGED: return "📂"
+            case AuditAction.DRAWING_PERMISSION_CHANGED: return "🎨"
             default: return "📝"
         }
     }
@@ -102,42 +109,33 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
             case AuditAction.USER_JOINED_ROOM: return `${actor} joined the room`
             case AuditAction.USER_LEFT_ROOM: return `${actor} left the room`
             case AuditAction.DIRECTORY_CREATED: {
-                const dirName = log.targetName || log.metadata?.directoryName || "folder"
-                const parentDir = log.metadata?.parentDirName
-                return parentDir ? `${actor} created folder ${dirName} in ${parentDir}` : `${actor} created folder ${dirName}`
+                // targetName already contains fullPath like "parent/folderName"
+                const dirPath = log.targetName || log.metadata?.fullPath || log.metadata?.directoryName || "folder"
+                return `${actor} created folder ${dirPath}`
             }
             case AuditAction.FILE_CREATED: {
-                const parentDir = log.metadata?.parentDirName
-                return parentDir ? `${actor} created ${target} in ${parentDir}` : `${actor} created ${target}`
+                // targetName already contains fullPath like "parent/fileName"
+                const filePath = log.targetName || log.metadata?.fullPath || target
+                return `${actor} created ${filePath}`
             }
             case AuditAction.FILE_UPDATED: return `${actor} updated ${target}`
             case AuditAction.FILE_RENAMED: {
-                // Check if we have oldName and newName in metadata for detailed display
-                if (log.metadata?.oldName && log.metadata?.newName) {
-                    return `${actor} renamed ${log.metadata.oldName} → ${log.metadata.newName}`
-                }
-                // Fallback to targetName which already contains "old → new"
+                // targetName already contains "oldPath → newPath" format
                 return `${actor} renamed ${target}`
             }
             case AuditAction.FILE_DELETED: {
-                const parentDir = log.metadata?.parentDirName
-                return parentDir ? `${actor} deleted ${target} from ${parentDir}` : `${actor} deleted ${target}`
+                // targetName already contains fullPath like "parent/fileName"
+                const filePath = log.targetName || log.metadata?.fullPath || target
+                return `${actor} deleted ${filePath}`
             }
             case AuditAction.DIRECTORY_RENAMED: {
-                const nameFallback = log.targetName || log.metadata?.directoryName
-                const oldName = log.metadata?.oldName ?? nameFallback
-                const newName = log.metadata?.newName ?? log.targetName ?? nameFallback
-                if (oldName && newName) {
-                    return `${actor} renamed folder ${oldName} → ${newName}`
-                }
-                if (newName) {
-                    return `${actor} renamed a folder to ${newName}`
-                }
-                return `${actor} renamed a folder`
+                // targetName already contains "oldPath → newPath" format
+                return `${actor} renamed ${target}`
             }
             case AuditAction.DIRECTORY_DELETED: {
-                const dirName = log.targetName || log.metadata?.directoryName || log.metadata?.oldName
-                return dirName ? `${actor} deleted folder ${dirName}` : `${actor} deleted a folder`
+                // targetName already contains fullPath like "parent/dirName"
+                const dirPath = log.targetName || log.metadata?.fullPath || log.metadata?.directoryName || "folder"
+                return `${actor} deleted folder ${dirPath}`
             }
             case AuditAction.ROLE_CHANGED: return `${actor} updated roles`
             case AuditAction.ROLE_PROMOTED:
@@ -150,6 +148,32 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
                 return `${actor} executed ${log.metadata?.language || "code"} in ${log.metadata?.fileName || "file"}`
             case AuditAction.USER_REMOVED_FROM_ROOM:
                 return `${actor} removed ${log.metadata?.targetUserName || "user"} from the room`
+            case AuditAction.CHAT_MODE_CHANGED:
+                return `${actor} set chat permission to ${log.metadata?.mode}`
+            case AuditAction.FILE_MODE_CHANGED:
+                return `${actor} set file permission to ${log.metadata?.mode}`
+            case AuditAction.DRAWING_MODE_CHANGED:
+                return `${actor} set drawing permission to ${log.metadata?.mode}`
+            case AuditAction.CHAT_PERMISSION_CHANGED: {
+                const value = log.metadata?.value
+                const permMsg = value === "ALLOW" ? "allowed" : value === "DENY" ? "denied" : "inherited"
+                return `${actor} ${permMsg} chat permission for ${log.metadata?.username || "user"}`
+            }
+            case AuditAction.FILE_PERMISSION_CHANGED: {
+                const value = log.metadata?.value
+                const permMsg = value === "ALLOW" ? "allowed" : value === "DENY" ? "denied" : "inherited"
+                return `${actor} ${permMsg} file permission for ${log.metadata?.username || "user"}`
+            }
+            case AuditAction.FILE_MANAGE_PERMISSION_CHANGED: {
+                const value = log.metadata?.value
+                const permMsg = value === "ALLOW" ? "granted" : value === "DENY" ? "revoked" : "reset"
+                return `${actor} ${permMsg} file management permission for ${log.metadata?.username || "user"}`
+            }
+            case AuditAction.DRAWING_PERMISSION_CHANGED: {
+                const value = log.metadata?.value
+                const permMsg = value === "ALLOW" ? "allowed" : value === "DENY" ? "denied" : "inherited"
+                return `${actor} ${permMsg} drawing permission for ${log.metadata?.username || "user"}`
+            }
             default: return `${actor} performed ${log.action}`
         }
     }

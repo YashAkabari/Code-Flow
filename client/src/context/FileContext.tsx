@@ -10,6 +10,7 @@ import { RemoteUser } from "@/types/user"
 import {
     findParentDirectory,
     getFileById,
+    getFullPath,
     initialFileStructure,
     isFileExist,
 } from "@/utils/file"
@@ -189,10 +190,13 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             )
 
             if (!sendToSocket) return newDirectory.id
+            const fullParentPath = parentDirId !== fileStructure.id 
+                ? getFullPath(fileStructure, parentDirId) 
+                : ""
             socket.emit(SocketEvent.DIRECTORY_CREATED, {
                 parentDirId,
                 newDirectory,
-                parentDirName,
+                parentDirName: fullParentPath,
             })
 
             return newDirectory.id
@@ -308,10 +312,11 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             setFileStructure(updatedFileStructure)
 
             if (!sendToSocket) return true
+            const dirFullPath = getFullPath(fileStructure, dirId)
             socket.emit(SocketEvent.DIRECTORY_RENAMED, {
                 dirId,
                 newName: newDirName,
-                oldName,
+                oldName: dirFullPath || oldName,
             })
 
             return true
@@ -350,7 +355,8 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             )
 
             if (!sendToSocket) return
-            socket.emit(SocketEvent.DIRECTORY_DELETED, { dirId, dirName })
+            const dirFullPath = getFullPath(fileStructure, dirId)
+            socket.emit(SocketEvent.DIRECTORY_DELETED, { dirId, dirName: dirFullPath || dirName })
         },
         [socket, fileStructure],
     )
@@ -478,10 +484,13 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             setActiveFile(newFile)
 
             if (!sendToSocket) return newFile.id
+            const fileParentPath = parentDirId !== fileStructure.id 
+                ? getFullPath(fileStructure, parentDirId) 
+                : ""
             socket.emit(SocketEvent.FILE_CREATED, {
                 parentDirId,
                 newFile,
-                parentDirName,
+                parentDirName: fileParentPath,
             })
 
             return newFile.id
@@ -617,9 +626,10 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             }
 
             if (!sendToSocket) return true
+            const fileFullPath = getFullPath(fileStructure, fileId)
             socket.emit(SocketEvent.FILE_RENAMED, {
                 fileId,
-                oldName,
+                oldName: fileFullPath || oldName,
                 newName,
             })
 
@@ -702,7 +712,8 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             toast.success("File deleted successfully")
 
             if (!sendToSocket) return
-            socket.emit(SocketEvent.FILE_DELETED, { fileId, fileName, parentDirName })
+            const fileFullPath = getFullPath(fileStructure, fileId)
+            socket.emit(SocketEvent.FILE_DELETED, { fileId, fileName: fileFullPath || fileName, parentDirName: fileFullPath ? fileFullPath.substring(0, fileFullPath.lastIndexOf("/")) : parentDirName })
         },
         [activeFile?.id, openFiles, socket, fileStructure],
     )
