@@ -161,9 +161,6 @@ function FileContextProvider({ children }: { children: ReactNode }) {
 
             if (!parentDirId) parentDirId = fileStructure.id
 
-            const parentDir = findParentDirectory(fileStructure, parentDirId)
-            const parentDirName = parentDir?.name
-
             const addDirectoryToParent = (
                 directory: FileSystemItem,
             ): FileSystemItem => {
@@ -427,7 +424,6 @@ function FileContextProvider({ children }: { children: ReactNode }) {
 
             const parentDir = findParentDirectory(fileStructure, parentDirId)
             if (!parentDir) throw new Error("Parent directory not found")
-            const parentDirName = parentDir.name
 
             let newFile: FileSystemItem
 
