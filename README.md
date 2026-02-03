@@ -18,6 +18,7 @@ You can view the live preview of the project [here](https://codeflow-live.vercel
 - ▶️ Code execution via a secure server-side Piston proxy  
 - 🔗 Shareable code snippet links (MongoDB-backed)  
 - 🤖 AI Copilot for on-demand code generation (Pollinations)  
+- 🧾 Real-time activity & audit logs (files, folders, roles, permissions, executions)
 - 🚪 Unique room-based collaboration with shareable room IDs  
 
 ---
