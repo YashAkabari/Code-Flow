@@ -1,0 +1,48 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok ? quit(0) : quit(1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      # Comma-separated list allowed (e.g. "http://localhost:5173,http://127.0.0.1:5173")
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/codeflow}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        # This is baked into the Vite build output.
+        VITE_BACKEND_URL: ${VITE_BACKEND_URL:-http://localhost:3000}
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      # Serve the built client via nginx on host port 5173
+      - "5173:80"
+
+volumes:
+  mongo_data:

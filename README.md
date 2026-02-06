@@ -105,6 +105,45 @@ Open: http://localhost:5173
 
 ---
 
+## 🐳 Run with Docker
+
+This runs the full stack via Docker Compose:
+- `client` (built with Vite, served by nginx) on `http://localhost:5173`
+- `server` (Express + Socket.IO) on `http://localhost:3000`
+- `mongo` on `mongodb://localhost:27017` (used for persistence + share links)
+
+### 1) Optional: set env overrides
+
+Docker Compose reads a root `.env` file automatically.
+
+Copy the example and edit as needed:
+
+```bash
+cp .env.docker.example .env
+```
+
+Notes:
+- `VITE_BACKEND_URL` is baked into the frontend build.
+- `CORS_ORIGIN` can be a comma-separated list (e.g. `http://localhost:5173,http://127.0.0.1:5173`).
+
+### 2) Build + run
+
+From the repo root:
+
+```bash
+docker compose up --build
+```
+
+Open: http://localhost:5173
+
+### 3) Stop
+
+```bash
+docker compose down
+```
+
+---
+
 ## 🤝 Contributing
 
 Contributions welcome! Fork the repo, create a branch, and submit a pull request.
