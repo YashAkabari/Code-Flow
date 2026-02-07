@@ -7,7 +7,11 @@ const connectDB = async (): Promise<void> => {
     return
   }
   try {
-    await mongoose.connect(MONGO)
+    await mongoose.connect(MONGO, {
+      serverSelectionTimeoutMS: 5000,
+      retryWrites: true,
+    })
+
     console.log("✅ MongoDB connected")
   } catch (err) {
     console.error("❌ MongoDB connection failed", err)

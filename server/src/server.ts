@@ -123,6 +123,16 @@ io.on("connection", (socket) => {
 						return
 					}
 					const cleanUsername = username.trim()
+						.replace(/[^a-zA-Z0-9_-]/g, '') // Remove special chars
+						.slice(0, 20) // Max 20 characters
+
+					if (cleanUsername.length < 3) {
+						io.to(socket.id).emit("error", {
+							message: "invalid_username",
+							details: "Username must be 3-20 alphanumeric characters"
+						})
+						return
+					}
 					// enforce username uniqueness per room at DB level
 					const existing = await RoomMember.find({ roomId }).populate("userId").lean()
 					const exists = existing.some((m) => {
@@ -574,11 +584,19 @@ io.on("connection", (socket) => {
 				return
 			}
 
+			const rawMessage = (message.message ?? message.text ?? "").slice(0, 2000) // Limit to 2000 chars
+			if (!rawMessage.trim()) {
+				io.to(socket.id).emit("error", { 
+					message: "empty_message"
+				})
+				return
+			}
+
 			const saved = await Chat.create({
 				roomId,
 				senderId: user.username,
 				senderName: user.username,
-				message: message.message ?? message.text ?? "",
+				message: rawMessage,
 			})
 			const payload = { message: { id: saved._id, message: saved.message, username: saved.senderName, timestamp: saved.createdAt }, clientId }
 			io.to(roomId).emit(SocketEvent.RECEIVE_MESSAGE, payload)
