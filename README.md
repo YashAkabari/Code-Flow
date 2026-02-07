@@ -137,7 +137,7 @@ docker compose up --build
 
 Open: http://localhost:5173
 
-Tip: After the first build, use `docker compose up` for faster restarts.
+Tip: After the first build, use `docker compose up` for faster restarts. 
 
 ### 3️⃣ Stop
 
@@ -149,4 +149,4 @@ docker compose down
 
 ## 🤝 Contributing
 
-Contributions welcome! Fork the repo, create a branch, and submit a pull request.
+Contributions welcome! Fork the repo, create a branch, and submit a pull request. 
