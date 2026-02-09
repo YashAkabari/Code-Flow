@@ -13,17 +13,16 @@ type Entry = {
 const store = new Map<string, Entry>()
 
 const getIp = (req: Request): string => {
-	const xff = req.headers["x-forwarded-for"]
-	if (typeof xff === "string" && xff.length > 0) return xff.split(",")[0]!.trim()
-	if (Array.isArray(xff) && xff.length > 0) return String(xff[0])
-	return req.ip || req.socket.remoteAddress || "unknown"
+	return req.ip || "unknown"
 }
+
 
 export const rateLimitPerIp = (options: RateLimitOptions) => {
 	const { windowMs, max } = options
 
 	return (req: Request, res: Response, next: NextFunction) => {
 		const ip = getIp(req)
+
 		const now = Date.now()
 
 		const entry = store.get(ip)
