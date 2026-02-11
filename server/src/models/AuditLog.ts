@@ -20,6 +20,11 @@ const AuditLogSchema = new Schema(
         { expireAfterSeconds: 60 * 60 * 24 * 30 } // 30 days
 )
 
+AuditLogSchema.index({ roomId: 1, createdAt: -1 })
+AuditLogSchema.index({ roomId: 1, actorId: 1 })
+AuditLogSchema.index({ roomId: 1, action: 1 })
+AuditLogSchema.index({ roomId: 1, targetType: 1, targetId: 1 })
+
 export type AuditLogDoc = InferSchemaType<typeof AuditLogSchema> & { _id: mongoose.Types.ObjectId }
 
 export default mongoose.model<AuditLogDoc>("AuditLog", AuditLogSchema)

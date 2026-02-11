@@ -20,4 +20,7 @@ const ChatSchema: Schema<IChat> = new mongoose.Schema({
     createdAt: { type: Date, default: Date.now },
 })
 
+ChatSchema.index({ roomId: 1, createdAt: -1 })
+ChatSchema.index({ roomId: 1, deleted: 1 })
+
 export default mongoose.model<IChat>("Chat", ChatSchema)
