@@ -29,6 +29,14 @@ import { getRoomDrawingMode } from "./services/roomDrawingPolicyCache"
 
 dotenv.config()
 
+// In-memory call state (signaling only). Mesh is established client-side.
+type ActiveCallState = {
+	ownerSocketId: string
+	participants: Set<string>
+}
+
+const activeCallsByRoom = new Map<string, ActiveCallState>()
+
 // connect to MongoDB (if configured)
 connectDB()
 
@@ -255,6 +263,16 @@ io.on("connection", (socket) => {
 					io.to(socket.id).emit(SocketEvent.JOIN_ACCEPTED, { user: { ...user, role }, users: usersWithRoles, messages: [], token: jwt })
 				}
 
+				// If a call is active in this room, let the new socket know it can join
+				try {
+					const callState = activeCallsByRoom.get(roomId)
+					if (callState) {
+						io.to(socket.id).emit("call:ringing", { ownerSocketId: callState.ownerSocketId })
+					}
+				} catch {
+					// ignore
+				}
+
 				// Broadcast authoritative room state (roles + chatMode + online) via the single ROOM_UPDATED event
 				try {
 					const roomState = await buildRoomState(roomId)
@@ -269,10 +287,126 @@ io.on("connection", (socket) => {
 		})()
 	})
 
+		// ==========================
+		// WebRTC audio call signaling
+		// - Server is signaling only (mesh on clients)
+		// ==========================
+		const isSameRoom = (targetSocketId: string, roomId: string): boolean => {
+			const target = userModel.getUserBySocketId(targetSocketId)
+			return !!target && target.roomId === roomId
+		}
+
+		// Owner starts a call (ringing). No one is auto-joined except owner.
+		socket.on("call:start", ({ roomId }: { roomId: string }) => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			if (!roomId || user.roomId !== roomId) return
+			if (user.role !== RoomRole.OWNER) return
+
+			const existing = activeCallsByRoom.get(roomId)
+			if (existing) {
+				// Already active; just re-announce
+				io.to(roomId).emit("call:ringing", { ownerSocketId: existing.ownerSocketId })
+				return
+			}
+
+			activeCallsByRoom.set(roomId, {
+				ownerSocketId: socket.id,
+				participants: new Set([socket.id]),
+			})
+			io.to(roomId).emit("call:ringing", { ownerSocketId: socket.id })
+		})
+
+		// Users join an active call explicitly. Returns current participants to connect to.
+		socket.on(
+			"call:join",
+			({ roomId }: { roomId: string }, cb?: (socketIds: string[]) => void) => {
+				const user = userModel.getUserBySocketId(socket.id)
+				if (!user) return
+				if (!roomId || user.roomId !== roomId) return
+
+				const state = activeCallsByRoom.get(roomId)
+				if (!state) {
+					try {
+						if (typeof cb === "function") cb([])
+					} catch {
+						// ignore
+					}
+					return
+				}
+
+				state.participants.add(socket.id)
+				const socketIds = Array.from(state.participants).filter((id) => id !== socket.id)
+				try {
+					if (typeof cb === "function") cb(socketIds)
+				} catch {
+					// ignore
+				}
+				io.to(socket.id).emit("call:existing-users", socketIds)
+			},
+		)
+
+		socket.on("call:offer", ({ to, offer }: { to: string; offer: RTCSessionDescriptionInit }) => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			if (!to || !offer) return
+			if (!isSameRoom(to, roomId)) return
+			io.to(to).emit("call:offer", { from: socket.id, offer })
+		})
+
+		socket.on("call:answer", ({ to, answer }: { to: string; answer: RTCSessionDescriptionInit }) => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			if (!to || !answer) return
+			if (!isSameRoom(to, roomId)) return
+			io.to(to).emit("call:answer", { from: socket.id, answer })
+		})
+
+		socket.on("call:ice", ({ to, candidate }: { to: string; candidate: RTCIceCandidateInit }) => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			const roomId = user.roomId
+			if (!to || !candidate) return
+			if (!isSameRoom(to, roomId)) return
+			io.to(to).emit("call:ice", { from: socket.id, candidate })
+		})
+
+		socket.on("call:leave", ({ roomId }: { roomId: string }) => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			if (!roomId || user.roomId !== roomId) return
+			const state = activeCallsByRoom.get(roomId)
+			state?.participants.delete(socket.id)
+			socket.broadcast.to(roomId).emit("call:peer-left", { peerId: socket.id })
+		})
+
+		// Owner can end the call for everyone in the room
+		socket.on("call:end", ({ roomId }: { roomId: string }) => {
+			const user = userModel.getUserBySocketId(socket.id)
+			if (!user) return
+			if (!roomId || user.roomId !== roomId) return
+			if (user.role !== RoomRole.OWNER) return
+			activeCallsByRoom.delete(roomId)
+			io.to(roomId).emit("call:ended", { by: socket.id })
+		})
+
 	socket.on("disconnecting", () => {
 		const user = userModel.getUserBySocketId(socket.id)
 		if (!user) return
 		const roomId = user.roomId
+		const state = activeCallsByRoom.get(roomId)
+		if (state) {
+			state.participants.delete(socket.id)
+			// If owner disconnects, end for all.
+			if (state.ownerSocketId === socket.id) {
+				activeCallsByRoom.delete(roomId)
+				socket.broadcast.to(roomId).emit("call:ended", { by: socket.id })
+			}
+		}
+		// Ensure peers can clean up quickly when a user drops
+		socket.broadcast.to(roomId).emit("call:peer-left", { peerId: socket.id })
 		socket.broadcast.to(roomId).emit(SocketEvent.USER_DISCONNECTED, { user })
 		userModel.removeUserBySocketId(socket.id)
 		socket.leave(roomId)

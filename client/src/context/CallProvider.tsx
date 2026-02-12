@@ -1,0 +1,491 @@
+import { WebRTCManager } from "@/services/webrtcManager"
+import { CallContextType } from "@/types/call"
+import { useAppContext } from "@/context/AppContext"
+import { useSocket } from "@/context/SocketContext"
+import toast from "react-hot-toast"
+import {
+  ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+
+type ExistingUsersPayload = string[] | { users?: string[] } | null | undefined
+
+type OfferEventPayload = {
+  from?: string
+  offer: RTCSessionDescriptionInit
+}
+
+type AnswerEventPayload = {
+  from?: string
+  answer: RTCSessionDescriptionInit
+}
+
+type IceEventPayload = {
+  from?: string
+  candidate: RTCIceCandidateInit
+}
+
+type CallEndedPayload = {
+  by?: string
+}
+
+type CallRingingPayload = {
+  ownerSocketId?: string
+}
+
+const CallContext = createContext<CallContextType | null>(null)
+
+export const useCall = (): CallContextType => {
+  const context = useContext(CallContext)
+  if (!context) {
+    throw new Error("useCall must be used within a CallProvider")
+  }
+  return context
+}
+
+function normalizeExistingUsers(payload: ExistingUsersPayload): string[] {
+  if (!payload) return []
+  if (Array.isArray(payload)) return payload.filter((x): x is string => typeof x === "string")
+  if (typeof payload === "object" && Array.isArray(payload.users)) {
+    return payload.users.filter((x): x is string => typeof x === "string")
+  }
+  return []
+}
+
+function asSessionDescriptionInit(desc: RTCSessionDescriptionInit): RTCSessionDescriptionInit {
+  // Some browsers are picky about prototype; this keeps it plain and typed.
+  return {
+    type: desc.type,
+    sdp: desc.sdp,
+  }
+}
+
+export function CallProvider({ children }: { children: ReactNode }) {
+  const { socket } = useSocket()
+  const { currentUser } = useAppContext()
+  const roomId = currentUser?.roomId
+  const isOwner = currentUser?.role === "OWNER"
+
+  const [callActive, setCallActive] = useState<boolean>(false)
+  const callActiveRef = useRef<boolean>(false)
+  useEffect(() => {
+    callActiveRef.current = callActive
+  }, [callActive])
+
+  const joinToastIdRef = useRef<string>("call-join-now")
+
+  const [inCall, setInCall] = useState<boolean>(false)
+  const inCallRef = useRef<boolean>(false)
+  useEffect(() => {
+    inCallRef.current = inCall
+  }, [inCall])
+
+  const managerRef = useRef<WebRTCManager | null>(null)
+  if (!managerRef.current) {
+    managerRef.current = new WebRTCManager()
+  }
+
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map())
+  const remoteAudioRef = useRef<Map<string, HTMLAudioElement>>(new Map())
+
+  const getOrCreateRemoteAudio = useCallback((peerId: string): HTMLAudioElement => {
+    const existing = remoteAudioRef.current.get(peerId)
+    if (existing) return existing
+
+    const audio = document.createElement("audio")
+    audio.autoplay = true
+    audio.setAttribute("playsinline", "true")
+    audio.setAttribute("data-peer-id", peerId)
+    audio.style.display = "none"
+    document.body.appendChild(audio)
+
+    remoteAudioRef.current.set(peerId, audio)
+    return audio
+  }, [])
+
+  const removeRemoteAudio = useCallback((peerId: string) => {
+    const audio = remoteAudioRef.current.get(peerId)
+    if (!audio) return
+    try {
+      audio.pause()
+      audio.srcObject = null
+      audio.remove()
+    } catch {
+      // ignore
+    }
+    remoteAudioRef.current.delete(peerId)
+  }, [])
+
+  const queueIceCandidate = useCallback((peerId: string, candidate: RTCIceCandidateInit) => {
+    const existing = pendingIceRef.current.get(peerId)
+    if (existing) {
+      existing.push(candidate)
+      return
+    }
+    pendingIceRef.current.set(peerId, [candidate])
+  }, [])
+
+  const flushPendingIce = useCallback(async (peerId: string) => {
+    const manager = managerRef.current
+    if (!manager) return
+
+    const peer = manager.getPeer(peerId)
+    if (!peer) return
+    if (!peer.remoteDescription) return
+
+    const queued = pendingIceRef.current.get(peerId)
+    if (!queued || queued.length === 0) return
+
+    pendingIceRef.current.delete(peerId)
+
+    for (const candidateInit of queued) {
+      try {
+        await peer.addIceCandidate(candidateInit)
+      } catch {
+        // ignore invalid/late candidates
+      }
+    }
+  }, [])
+
+  const attachPeerHandlers = useCallback(
+    (peerId: string, peer: RTCPeerConnection) => {
+      // Avoid re-attaching handlers if we reused an existing peer
+      if (peer.onicecandidate || peer.ontrack) return
+
+      peer.onicecandidate = (event) => {
+        if (!event.candidate) return
+        const candidate =
+          typeof event.candidate.toJSON === "function"
+            ? event.candidate.toJSON()
+            : (event.candidate as unknown as RTCIceCandidateInit)
+
+        socket.emit("call:ice", {
+          to: peerId,
+          candidate,
+        })
+      }
+
+      peer.ontrack = (event) => {
+        const [stream] = event.streams
+        if (!stream) return
+
+        const audio = getOrCreateRemoteAudio(peerId)
+        if (audio.srcObject !== stream) {
+          audio.srcObject = stream
+        }
+        // Best-effort: user gesture from startCall usually enables autoplay
+        void audio.play().catch(() => {
+          // ignore autoplay errors
+        })
+      }
+
+      peer.onconnectionstatechange = () => {
+        const state = peer.connectionState
+        if (state === "failed" || state === "closed" || state === "disconnected") {
+          managerRef.current?.closePeer(peerId)
+          pendingIceRef.current.delete(peerId)
+          removeRemoteAudio(peerId)
+        }
+      }
+    },
+    [getOrCreateRemoteAudio, removeRemoteAudio, socket],
+  )
+
+  const getOrCreatePeer = useCallback(
+    async (peerId: string): Promise<RTCPeerConnection> => {
+      const manager = managerRef.current
+      if (!manager) {
+        throw new Error("WebRTC manager not initialized")
+      }
+
+      // Ensure we have a local stream before creating peers
+      await manager.initLocalStream()
+
+      const peer = manager.createPeer(peerId)
+      attachPeerHandlers(peerId, peer)
+      return peer
+    },
+    [attachPeerHandlers],
+  )
+
+  const createOfferToPeer = useCallback(
+    async (peerId: string) => {
+      const manager = managerRef.current
+      if (!manager) return
+      if (manager.hasPeer(peerId)) {
+        // Defensive: avoid duplicating peers/offers
+        return
+      }
+
+      const peer = await getOrCreatePeer(peerId)
+      const offer = await peer.createOffer({ offerToReceiveAudio: true })
+      await peer.setLocalDescription(offer)
+
+      socket.emit("call:offer", {
+        to: peerId,
+        offer: asSessionDescriptionInit(offer),
+      })
+    },
+    [getOrCreatePeer, socket],
+  )
+
+  const handleExistingUsers = useCallback(
+    async (payload: ExistingUsersPayload) => {
+      const existing = normalizeExistingUsers(payload)
+      const selfId = socket.id
+
+      for (const peerId of existing) {
+        if (!peerId || peerId === selfId) continue
+        await createOfferToPeer(peerId)
+      }
+    },
+    [createOfferToPeer, socket.id],
+  )
+
+  const startCall = useCallback(async () => {
+    if (!roomId) return
+    if (!isOwner) return
+    if (inCallRef.current) return
+
+    const manager = managerRef.current
+    if (!manager) return
+
+    await manager.initLocalStream()
+    setInCall(true)
+
+    // Owner starts the call (ringing). Participants must explicitly join.
+    socket.emit("call:start", { roomId })
+    setCallActive(true)
+  }, [isOwner, roomId, socket])
+
+  const joinCall = useCallback(async () => {
+    if (!roomId) return
+    if (!callActiveRef.current) return
+    if (inCallRef.current) return
+
+    const manager = managerRef.current
+    if (!manager) return
+
+    await manager.initLocalStream()
+    setInCall(true)
+
+    // Join an active call; server acks existing participants
+    socket.emit("call:join", { roomId }, (resp: ExistingUsersPayload) => {
+      void handleExistingUsers(resp)
+    })
+  }, [handleExistingUsers, roomId, socket])
+
+  const leaveCall = useCallback(() => {
+    if (roomId) {
+      try {
+        socket.emit("call:leave", { roomId })
+      } catch {
+        // ignore
+      }
+    }
+    const manager = managerRef.current
+    if (manager) {
+      for (const peerId of manager.getPeers().keys()) {
+        removeRemoteAudio(peerId)
+      }
+      manager.cleanup()
+    }
+    pendingIceRef.current.clear()
+    for (const [peerId] of remoteAudioRef.current) {
+      removeRemoteAudio(peerId)
+    }
+    setInCall(false)
+  }, [removeRemoteAudio, roomId, socket])
+
+  const endCallForAll = useCallback(async () => {
+    if (!roomId) return
+    if (!isOwner) return
+    try {
+      socket.emit("call:end", { roomId })
+    } catch {
+      // ignore
+    }
+    leaveCall()
+    setCallActive(false)
+    toast.dismiss(joinToastIdRef.current)
+  }, [isOwner, leaveCall, roomId, socket])
+
+  // Socket listeners (register once per socket instance)
+  useEffect(() => {
+    const onExistingUsers = (payload: ExistingUsersPayload) => {
+      void handleExistingUsers(payload)
+    }
+
+    const onRinging = (payload: CallRingingPayload) => {
+      // Call is active in this room (started by owner)
+      setCallActive(true)
+
+      // Notify non-owners with a Join Now action
+      if (!isOwner && !inCallRef.current) {
+        const id = joinToastIdRef.current
+        toast.dismiss(id)
+        toast(
+          (t) => (
+            <div className="flex items-center gap-3">
+              <div className="flex flex-col">
+                <span className="text-sm font-semibold">Group call started</span>
+                <span className="text-xs text-gray-300">Click to join now</span>
+              </div>
+              <button
+                className="rounded-md bg-white px-3 py-1 text-sm font-semibold text-black"
+                onClick={() => {
+                  toast.dismiss(t.id)
+                  void joinCall()
+                }}
+              >
+                Join now
+              </button>
+            </div>
+          ),
+          { id, duration: 10000 },
+        )
+      }
+
+      // If payload has ownerSocketId, we could store it later if needed
+      void payload
+    }
+
+    const onOffer = async (payload: OfferEventPayload) => {
+      const from = payload?.from
+      const offer = payload?.offer
+      if (!from || !offer) return
+
+      const manager = managerRef.current
+      if (!manager) return
+
+      if (!inCallRef.current) {
+        // Receiver is being invited into a call
+        await manager.initLocalStream()
+        setInCall(true)
+      }
+
+      const peer = await getOrCreatePeer(from)
+
+      // Set remote desc then flush any queued ICE
+      await peer.setRemoteDescription(asSessionDescriptionInit(offer))
+      await flushPendingIce(from)
+
+      const answer = await peer.createAnswer()
+      await peer.setLocalDescription(answer)
+
+      socket.emit("call:answer", {
+        to: from,
+        answer: asSessionDescriptionInit(answer),
+      })
+    }
+
+    const onAnswer = async (payload: AnswerEventPayload) => {
+      const from = payload?.from
+      const answer = payload?.answer
+      if (!from || !answer) return
+
+      const manager = managerRef.current
+      if (!manager) return
+
+      const peer = manager.getPeer(from)
+      if (!peer) return
+
+      await peer.setRemoteDescription(asSessionDescriptionInit(answer))
+      await flushPendingIce(from)
+    }
+
+    const onIce = async (payload: IceEventPayload) => {
+      const from = payload?.from
+      const candidate = payload?.candidate
+      if (!from || !candidate) return
+
+      const manager = managerRef.current
+      if (!manager) return
+
+      const peer = manager.getPeer(from)
+      if (!peer) {
+        // ICE can arrive before peer exists
+        queueIceCandidate(from, candidate)
+        return
+      }
+
+      if (!peer.remoteDescription) {
+        // ICE can arrive before remoteDescription
+        queueIceCandidate(from, candidate)
+        return
+      }
+
+      try {
+        await peer.addIceCandidate(candidate)
+      } catch {
+        // ignore
+      }
+    }
+
+    const onDisconnect = () => {
+      leaveCall()
+      setCallActive(false)
+      toast.dismiss(joinToastIdRef.current)
+    }
+
+    const onCallEnded = (_payload: CallEndedPayload) => {
+      leaveCall()
+      setCallActive(false)
+      toast.dismiss(joinToastIdRef.current)
+    }
+
+    const onPeerLeft = ({ peerId }: { peerId?: string }) => {
+      if (!peerId) return
+      managerRef.current?.closePeer(peerId)
+      pendingIceRef.current.delete(peerId)
+      removeRemoteAudio(peerId)
+    }
+
+    socket.on("call:existing-users", onExistingUsers)
+    socket.on("call:ringing", onRinging)
+    socket.on("call:offer", onOffer)
+    socket.on("call:answer", onAnswer)
+    socket.on("call:ice", onIce)
+    socket.on("call:peer-left", onPeerLeft)
+    socket.on("call:ended", onCallEnded)
+    socket.on("disconnect", onDisconnect)
+
+    return () => {
+      socket.off("call:existing-users", onExistingUsers)
+      socket.off("call:ringing", onRinging)
+      socket.off("call:offer", onOffer)
+      socket.off("call:answer", onAnswer)
+      socket.off("call:ice", onIce)
+      socket.off("call:peer-left", onPeerLeft)
+      socket.off("call:ended", onCallEnded)
+      socket.off("disconnect", onDisconnect)
+    }
+  }, [flushPendingIce, getOrCreatePeer, handleExistingUsers, isOwner, joinCall, leaveCall, queueIceCandidate, removeRemoteAudio, socket])
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      leaveCall()
+    }
+  }, [leaveCall])
+
+  const value = useMemo<CallContextType>(
+    () => ({
+      startCall,
+      joinCall,
+      leaveCall,
+      endCallForAll,
+      inCall,
+      callActive,
+    }),
+    [callActive, endCallForAll, inCall, joinCall, leaveCall, startCall],
+  )
+
+  return <CallContext.Provider value={value}>{children}</CallContext.Provider>
+}

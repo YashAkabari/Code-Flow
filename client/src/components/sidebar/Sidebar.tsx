@@ -91,6 +91,10 @@ function Sidebar() {
                     icon={viewIcons[VIEWS.CHATS]}
                 />
                 <SidebarButton
+                    viewName={VIEWS.CALL}
+                    icon={viewIcons[VIEWS.CALL]}
+                />
+                <SidebarButton
                     viewName={VIEWS.COPILOT}
                     icon={viewIcons[VIEWS.COPILOT]}
                 />

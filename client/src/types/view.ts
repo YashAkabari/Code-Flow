@@ -1,6 +1,7 @@
 enum VIEWS {
     FILES = "FILES",
     CHATS = "CHATS",
+    CALL = "CALL",
     CLIENTS = "CLIENTS",
     ADMIN = "ADMIN",
     RUN = "RUN",
