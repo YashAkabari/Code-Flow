@@ -23,4 +23,10 @@ export interface CallContextType {
   endCallForAll: () => Promise<void>;
   inCall: boolean;
   callActive: boolean;
+
+  // Authoritative participants list (socketIds) pushed by server
+  participants: string[];
+
+  // Socket id of the call owner (the socket that started the call)
+  callOwnerSocketId: string | null;
 }

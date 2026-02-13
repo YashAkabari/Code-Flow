@@ -39,6 +39,11 @@ type CallRingingPayload = {
   ownerSocketId?: string
 }
 
+type CallPresencePayload = {
+  ownerSocketId?: string
+  participants?: string[]
+}
+
 const CallContext = createContext<CallContextType | null>(null)
 
 export const useCall = (): CallContextType => {
@@ -71,6 +76,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useAppContext()
   const roomId = currentUser?.roomId
   const isOwner = currentUser?.role === "OWNER"
+
+  const [participants, setParticipants] = useState<string[]>([])
+  const [callOwnerSocketId, setCallOwnerSocketId] = useState<string | null>(null)
 
   const [callActive, setCallActive] = useState<boolean>(false)
   const callActiveRef = useRef<boolean>(false)
@@ -313,6 +321,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }
     leaveCall()
     setCallActive(false)
+    setParticipants([])
+    setCallOwnerSocketId(null)
     toast.dismiss(joinToastIdRef.current)
   }, [isOwner, leaveCall, roomId, socket])
 
@@ -325,6 +335,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const onRinging = (payload: CallRingingPayload) => {
       // Call is active in this room (started by owner)
       setCallActive(true)
+
+      // Track owner socket id if present
+      setCallOwnerSocketId(payload?.ownerSocketId ?? null)
 
       // Notify non-owners with a Join Now action
       if (!isOwner && !inCallRef.current) {
@@ -354,6 +367,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
       // If payload has ownerSocketId, we could store it later if needed
       void payload
+    }
+
+    const onPresence = (payload: CallPresencePayload) => {
+      const nextParticipants = Array.isArray(payload?.participants)
+        ? payload.participants.filter(Boolean)
+        : []
+
+      // Presence implies call is active
+      setCallActive(true)
+      setCallOwnerSocketId(payload?.ownerSocketId ?? null)
+      setParticipants(nextParticipants)
     }
 
     const onOffer = async (payload: OfferEventPayload) => {
@@ -431,12 +455,16 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const onDisconnect = () => {
       leaveCall()
       setCallActive(false)
+      setParticipants([])
+      setCallOwnerSocketId(null)
       toast.dismiss(joinToastIdRef.current)
     }
 
     const onCallEnded = (_payload: CallEndedPayload) => {
       leaveCall()
       setCallActive(false)
+      setParticipants([])
+      setCallOwnerSocketId(null)
       toast.dismiss(joinToastIdRef.current)
     }
 
@@ -449,6 +477,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     socket.on("call:existing-users", onExistingUsers)
     socket.on("call:ringing", onRinging)
+    socket.on("call:presence", onPresence)
     socket.on("call:offer", onOffer)
     socket.on("call:answer", onAnswer)
     socket.on("call:ice", onIce)
@@ -459,6 +488,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     return () => {
       socket.off("call:existing-users", onExistingUsers)
       socket.off("call:ringing", onRinging)
+      socket.off("call:presence", onPresence)
       socket.off("call:offer", onOffer)
       socket.off("call:answer", onAnswer)
       socket.off("call:ice", onIce)
@@ -483,8 +513,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
       endCallForAll,
       inCall,
       callActive,
+      participants,
+      callOwnerSocketId,
     }),
-    [callActive, endCallForAll, inCall, joinCall, leaveCall, startCall],
+    [callActive, callOwnerSocketId, endCallForAll, inCall, joinCall, leaveCall, participants, startCall],
   )
 
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>
