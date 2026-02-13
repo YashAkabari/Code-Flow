@@ -92,6 +92,24 @@ auditEmitter.on("log", (log) => {
 })
 
 io.on("connection", (socket) => {
+	const emitCallPresenceToSocket = (targetSocketId: string, roomId: string) => {
+		const state = activeCallsByRoom.get(roomId)
+		if (!state) return
+		io.to(targetSocketId).emit("call:presence", {
+			ownerSocketId: state.ownerSocketId,
+			participants: Array.from(state.participants),
+		})
+	}
+
+	const broadcastCallPresence = (roomId: string) => {
+		const state = activeCallsByRoom.get(roomId)
+		if (!state) return
+		io.to(roomId).emit("call:presence", {
+			ownerSocketId: state.ownerSocketId,
+			participants: Array.from(state.participants),
+		})
+	}
+
 	// Handle user actions
 	socket.on(SocketEvent.JOIN_REQUEST, ({ roomId, username, token }) => {
 		; (async () => {
@@ -268,6 +286,7 @@ io.on("connection", (socket) => {
 					const callState = activeCallsByRoom.get(roomId)
 					if (callState) {
 						io.to(socket.id).emit("call:ringing", { ownerSocketId: callState.ownerSocketId })
+						emitCallPresenceToSocket(socket.id, roomId)
 					}
 				} catch {
 					// ignore
@@ -307,6 +326,7 @@ io.on("connection", (socket) => {
 			if (existing) {
 				// Already active; just re-announce
 				io.to(roomId).emit("call:ringing", { ownerSocketId: existing.ownerSocketId })
+				broadcastCallPresence(roomId)
 				return
 			}
 
@@ -315,6 +335,7 @@ io.on("connection", (socket) => {
 				participants: new Set([socket.id]),
 			})
 			io.to(roomId).emit("call:ringing", { ownerSocketId: socket.id })
+			broadcastCallPresence(roomId)
 		})
 
 		// Users join an active call explicitly. Returns current participants to connect to.
@@ -343,6 +364,7 @@ io.on("connection", (socket) => {
 					// ignore
 				}
 				io.to(socket.id).emit("call:existing-users", socketIds)
+				broadcastCallPresence(roomId)
 			},
 		)
 
@@ -380,6 +402,7 @@ io.on("connection", (socket) => {
 			const state = activeCallsByRoom.get(roomId)
 			state?.participants.delete(socket.id)
 			socket.broadcast.to(roomId).emit("call:peer-left", { peerId: socket.id })
+			broadcastCallPresence(roomId)
 		})
 
 		// Owner can end the call for everyone in the room
@@ -403,6 +426,8 @@ io.on("connection", (socket) => {
 			if (state.ownerSocketId === socket.id) {
 				activeCallsByRoom.delete(roomId)
 				socket.broadcast.to(roomId).emit("call:ended", { by: socket.id })
+			} else {
+				broadcastCallPresence(roomId)
 			}
 		}
 		// Ensure peers can clean up quickly when a user drops
