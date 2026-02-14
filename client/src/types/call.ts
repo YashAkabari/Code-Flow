@@ -24,6 +24,13 @@ export interface CallContextType {
   inCall: boolean;
   callActive: boolean;
 
+  // Epoch ms when the call became active in this room (best-effort client-side)
+  callStartedAt: number | null;
+
+  // Local microphone mute state (client-side only)
+  isMuted: boolean;
+  toggleMute: () => void;
+
   // Authoritative participants list (socketIds) pushed by server
   participants: string[];
 

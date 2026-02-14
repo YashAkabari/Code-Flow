@@ -86,6 +86,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     callActiveRef.current = callActive
   }, [callActive])
 
+  const [callStartedAt, setCallStartedAt] = useState<number | null>(null)
+
   const joinToastIdRef = useRef<string>("call-join-now")
 
   const [inCall, setInCall] = useState<boolean>(false)
@@ -93,6 +95,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     inCallRef.current = inCall
   }, [inCall])
+
+  const [isMuted, setIsMuted] = useState<boolean>(false)
 
   const managerRef = useRef<WebRTCManager | null>(null)
   if (!managerRef.current) {
@@ -266,6 +270,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     await manager.initLocalStream()
     setInCall(true)
+    setIsMuted(false)
+
+    // Meeting timer starts when call becomes active (owner initiates)
+    setCallStartedAt(Date.now())
 
     // Owner starts the call (ringing). Participants must explicitly join.
     socket.emit("call:start", { roomId })
@@ -282,6 +290,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     await manager.initLocalStream()
     setInCall(true)
+    setIsMuted(false)
 
     // Join an active call; server acks existing participants
     socket.emit("call:join", { roomId }, (resp: ExistingUsersPayload) => {
@@ -309,7 +318,22 @@ export function CallProvider({ children }: { children: ReactNode }) {
       removeRemoteAudio(peerId)
     }
     setInCall(false)
+    setIsMuted(false)
   }, [removeRemoteAudio, roomId, socket])
+
+  const toggleMute = useCallback(() => {
+    const manager = managerRef.current
+    const stream = manager?.getLocalStream()
+    if (!stream) return
+
+    setIsMuted((prev) => {
+      const nextMuted = !prev
+      for (const track of stream.getAudioTracks()) {
+        track.enabled = !nextMuted
+      }
+      return nextMuted
+    })
+  }, [])
 
   const endCallForAll = useCallback(async () => {
     if (!roomId) return
@@ -321,8 +345,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }
     leaveCall()
     setCallActive(false)
+    setCallStartedAt(null)
     setParticipants([])
     setCallOwnerSocketId(null)
+    setIsMuted(false)
     toast.dismiss(joinToastIdRef.current)
   }, [isOwner, leaveCall, roomId, socket])
 
@@ -335,6 +361,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const onRinging = (payload: CallRingingPayload) => {
       // Call is active in this room (started by owner)
       setCallActive(true)
+      setCallStartedAt((prev) => prev ?? Date.now())
 
       // Track owner socket id if present
       setCallOwnerSocketId(payload?.ownerSocketId ?? null)
@@ -376,6 +403,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
       // Presence implies call is active
       setCallActive(true)
+      setCallStartedAt((prev) => prev ?? Date.now())
       setCallOwnerSocketId(payload?.ownerSocketId ?? null)
       setParticipants(nextParticipants)
     }
@@ -455,16 +483,20 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const onDisconnect = () => {
       leaveCall()
       setCallActive(false)
+      setCallStartedAt(null)
       setParticipants([])
       setCallOwnerSocketId(null)
+      setIsMuted(false)
       toast.dismiss(joinToastIdRef.current)
     }
 
     const onCallEnded = (_payload: CallEndedPayload) => {
       leaveCall()
       setCallActive(false)
+      setCallStartedAt(null)
       setParticipants([])
       setCallOwnerSocketId(null)
+      setIsMuted(false)
       toast.dismiss(joinToastIdRef.current)
     }
 
@@ -513,10 +545,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
       endCallForAll,
       inCall,
       callActive,
+      callStartedAt,
+      isMuted,
+      toggleMute,
       participants,
       callOwnerSocketId,
     }),
-    [callActive, callOwnerSocketId, endCallForAll, inCall, joinCall, leaveCall, participants, startCall],
+    [callActive, callOwnerSocketId, callStartedAt, endCallForAll, inCall, isMuted, joinCall, leaveCall, participants, startCall, toggleMute],
   )
 
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>
