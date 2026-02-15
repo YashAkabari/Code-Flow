@@ -1,4 +1,5 @@
 import { useChatRoom } from "@/context/ChatContext"
+import { useCall } from "@/context/CallProvider"
 import { useViews } from "@/context/ViewContext"
 import { VIEWS } from "@/types/view"
 import { useState } from "react"
@@ -14,6 +15,7 @@ const ViewButton = ({ viewName, icon }: ViewButtonProps) => {
     const { activeView, setActiveView, isSidebarOpen, setIsSidebarOpen } =
         useViews()
     const { isNewMessage } = useChatRoom()
+    const { callActive } = useCall()
     const [showTooltip, setShowTooltip] = useState(true)
 
     const handleViewClick = (viewName: VIEWS) => {
@@ -39,6 +41,11 @@ const ViewButton = ({ viewName, icon }: ViewButtonProps) => {
                 <div className="flex items-center justify-center">{icon}</div>
                 {/* Show dot for new message in chat View Button */}
                 {viewName === VIEWS.CHATS && isNewMessage && (
+                    <div className="absolute right-0 top-0 h-3 w-3 rounded-full bg-primary"></div>
+                )}
+
+                {/* Show dot when a call is active in this room */}
+                {viewName === VIEWS.CALL && callActive && (
                     <div className="absolute right-0 top-0 h-3 w-3 rounded-full bg-primary"></div>
                 )}
             </button>
