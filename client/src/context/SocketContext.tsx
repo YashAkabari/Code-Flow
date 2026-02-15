@@ -237,9 +237,10 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
     // JOIN_ACCEPTED hydrates the initial list, but USER_JOINED is needed for subsequent joins.
     const handleUserJoined = useCallback(
         ({ user }: { user: User }) => {
+            const incoming = user as unknown as RemoteUser
+
             setUsers((prev) => {
                 const next = [...prev]
-                const incoming = user as unknown as RemoteUser
 
                 const exists = next.some((u) => {
                     if (incoming.userId && u.userId) return u.userId === incoming.userId
@@ -248,28 +249,36 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
                     if (a && b) return a === b
                     return u.username === incoming.username
                 })
-                if (exists) return next
+
+                // Prevent duplicate + prevent self-toast
+                if (exists || incoming.userId === currentUser?.userId) {
+                    return next
+                }
+
+                //  SHOW NOTIFICATION
+                toast.success(`${incoming.username} joined the room`)
+
                 next.push(incoming)
                 return next
             })
         },
-        [setUsers],
+        [setUsers, currentUser?.userId],
     )
 
-    const handleRequestDrawing = useCallback(
-        ({ socketId }: { socketId: SocketId }) => {
-            socket.emit(SocketEvent.SYNC_DRAWING, { socketId, drawingData })
-        },
-        [drawingData, socket],
-    )
+        const handleRequestDrawing = useCallback(
+            ({ socketId }: { socketId: SocketId }) => {
+                socket.emit(SocketEvent.SYNC_DRAWING, { socketId, drawingData })
+            },
+            [drawingData, socket],
+        )
 
-    const handleDrawingSync = useCallback(
-        ({ drawingData }: { drawingData: DrawingData }) => {
-            toast.dismiss(SYNCING_TOAST_ID)
-            setDrawingData(drawingData)
-        },
-        [setDrawingData],
-    )
+        const handleDrawingSync = useCallback(
+            ({ drawingData }: { drawingData: DrawingData }) => {
+                toast.dismiss(SYNCING_TOAST_ID)
+                setDrawingData(drawingData)
+            },
+            [setDrawingData],
+        )
 
     useEffect(() => {
         socket.on("connect_error", handleError)
