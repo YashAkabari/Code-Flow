@@ -69,31 +69,45 @@ function GroupCallView() {
         return () => window.clearInterval(id)
     }, [callActive, callStartedAt])
 
+    const pillBase =
+        "inline-flex items-center gap-2 rounded-md border border-darkHover bg-dark px-2 py-1 text-xs font-semibold text-gray-200"
+
+    const buttonBase =
+        "inline-flex h-10 items-center justify-center gap-2 rounded-md px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-dark"
+
+    const iconButtonBase =
+        "inline-flex h-10 w-10 items-center justify-center rounded-md bg-dark text-white transition-colors disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-dark"
+
     return (
         <div className="flex flex-col gap-4 p-4" style={{ height: viewHeight }}>
             <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-col">
-                    <h1 className="mb-1 w-full border-b pb-2 text-start text-lg font-semibold">
-                        Meeting
-                    </h1>
+                    <h1 className="view-title font-semibold">Meeting</h1>
                     <span className="text-xs text-gray-300">Group audio call</span>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
                     {callActive && callStartedAt && (
-                        <span className="rounded-md border border-darkHover bg-dark px-2 py-1 text-xs font-semibold text-gray-200">
+                        <span className={pillBase} title="Elapsed time">
                             {formatDuration(elapsedSeconds)}
                         </span>
                     )}
                     <span
                         className={
-                            "rounded-md px-2 py-1 text-xs font-semibold " +
+                            "inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs font-semibold " +
                             (callActive
                                 ? "bg-primary text-black"
                                 : "bg-dark text-gray-300")
                         }
                         title={callActive ? "Active meeting" : "No meeting"}
                     >
+                        <span
+                            className={
+                                "h-2 w-2 rounded-full " +
+                                (callActive ? "bg-black" : "bg-gray-500")
+                            }
+                            aria-hidden="true"
+                        />
                         {callActive ? "LIVE" : "OFF"}
                     </span>
                 </div>
@@ -126,7 +140,7 @@ function GroupCallView() {
                 {/* Controls (compact, professional) */}
                 <div className="mt-5 flex items-center gap-3">
                     <button
-                        className="flex h-10 w-10 items-center justify-center rounded-md bg-dark text-white transition-colors hover:bg-[#3D404A] disabled:cursor-not-allowed disabled:opacity-60"
+                        className={iconButtonBase + " hover:bg-darkHover"}
                         onClick={toggleMute}
                         disabled={!inCall}
                         aria-label={isMuted ? "Unmute" : "Mute"}
@@ -144,7 +158,7 @@ function GroupCallView() {
                     {isOwner ? (
                         callActive ? (
                             <button
-                                className="flex h-10 items-center justify-center gap-2 rounded-md bg-danger px-3 text-sm font-semibold text-white transition-colors hover:opacity-90 disabled:opacity-60"
+                                className={buttonBase + " bg-danger text-white hover:opacity-90"}
                                 onClick={endCallForAll}
                                 disabled={!callActive}
                                 title="End meeting"
@@ -154,7 +168,7 @@ function GroupCallView() {
                             </button>
                         ) : (
                             <button
-                                className="flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-3 text-sm font-semibold text-black transition-colors hover:opacity-90"
+                                className={buttonBase + " bg-primary text-black hover:opacity-90"}
                                 onClick={startCall}
                                 title="Start meeting"
                             >
@@ -165,7 +179,7 @@ function GroupCallView() {
                     ) : callActive ? (
                         inCall ? (
                             <button
-                                className="flex h-10 items-center justify-center gap-2 rounded-md bg-danger px-3 text-sm font-semibold text-white transition-colors hover:opacity-90"
+                                className={buttonBase + " bg-danger text-white hover:opacity-90"}
                                 onClick={leaveCall}
                                 title="Leave meeting"
                             >
@@ -174,7 +188,7 @@ function GroupCallView() {
                             </button>
                         ) : (
                             <button
-                                className="flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-3 text-sm font-semibold text-black transition-colors hover:opacity-90"
+                                className={buttonBase + " bg-primary text-black hover:opacity-90"}
                                 onClick={joinCall}
                                 title="Join meeting"
                             >
@@ -184,7 +198,7 @@ function GroupCallView() {
                         )
                     ) : (
                         <button
-                            className="flex h-10 items-center justify-center gap-2 rounded-md bg-dark px-3 text-sm font-semibold text-white opacity-60"
+                            className={buttonBase + " bg-dark text-white opacity-60"}
                             disabled
                             title="No active meeting"
                         >
