@@ -34,6 +34,9 @@ export interface CallContextType {
   // Authoritative participants list (socketIds) pushed by server
   participants: string[];
 
+  // Server-broadcast participant mute state (socketId -> muted)
+  mutedBySocketId: Record<string, boolean>;
+
   // Socket id of the call owner (the socket that started the call)
   callOwnerSocketId: string | null;
 }

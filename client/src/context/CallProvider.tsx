@@ -42,6 +42,13 @@ type CallRingingPayload = {
 type CallPresencePayload = {
   ownerSocketId?: string
   participants?: string[]
+  mutedBySocketId?: Record<string, boolean>
+}
+
+type CallRestorePayload = {
+  ownerSocketId?: string
+  existingUsers?: string[]
+  isMuted?: boolean
 }
 
 const CallContext = createContext<CallContextType | null>(null)
@@ -79,6 +86,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const [participants, setParticipants] = useState<string[]>([])
   const [callOwnerSocketId, setCallOwnerSocketId] = useState<string | null>(null)
+  const [mutedBySocketId, setMutedBySocketId] = useState<Record<string, boolean>>({})
 
   const [callActive, setCallActive] = useState<boolean>(false)
   const callActiveRef = useRef<boolean>(false)
@@ -94,6 +102,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const inCallRef = useRef<boolean>(false)
   useEffect(() => {
     inCallRef.current = inCall
+  }, [inCall])
+
+  // If the user joins via any entrypoint (sidebar button, toast action, etc.),
+  // ensure the "Join now" notification is dismissed immediately.
+  useEffect(() => {
+    if (!inCall) return
+    toast.dismiss(joinToastIdRef.current)
   }, [inCall])
 
   const [isMuted, setIsMuted] = useState<boolean>(false)
@@ -272,6 +287,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setInCall(true)
     setIsMuted(false)
 
+    toast.dismiss(joinToastIdRef.current)
+
+    try {
+      socket.emit("call:mute", { roomId, isMuted: false })
+    } catch {
+      // ignore
+    }
+
     // Meeting timer starts when call becomes active (owner initiates)
     setCallStartedAt(Date.now())
 
@@ -288,9 +311,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const manager = managerRef.current
     if (!manager) return
 
+    toast.dismiss(joinToastIdRef.current)
+
     await manager.initLocalStream()
     setInCall(true)
     setIsMuted(false)
+
+    try {
+      socket.emit("call:mute", { roomId, isMuted: false })
+    } catch {
+      // ignore
+    }
 
     // Join an active call; server acks existing participants
     socket.emit("call:join", { roomId }, (resp: ExistingUsersPayload) => {
@@ -331,9 +362,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
       for (const track of stream.getAudioTracks()) {
         track.enabled = !nextMuted
       }
+
+      try {
+        if (roomId) {
+          socket.emit("call:mute", { roomId, isMuted: nextMuted })
+        }
+      } catch {
+        // ignore
+      }
       return nextMuted
     })
-  }, [])
+  }, [roomId, socket])
 
   const endCallForAll = useCallback(async () => {
     if (!roomId) return
@@ -348,6 +387,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setCallStartedAt(null)
     setParticipants([])
     setCallOwnerSocketId(null)
+    setMutedBySocketId({})
     setIsMuted(false)
     toast.dismiss(joinToastIdRef.current)
   }, [isOwner, leaveCall, roomId, socket])
@@ -401,11 +441,52 @@ export function CallProvider({ children }: { children: ReactNode }) {
         ? payload.participants.filter(Boolean)
         : []
 
+      const nextMuted: Record<string, boolean> = {}
+      if (payload?.mutedBySocketId && typeof payload.mutedBySocketId === "object") {
+        for (const [socketId, muted] of Object.entries(payload.mutedBySocketId)) {
+          if (!socketId) continue
+          nextMuted[socketId] = !!muted
+        }
+      }
+
       // Presence implies call is active
       setCallActive(true)
       setCallStartedAt((prev) => prev ?? Date.now())
       setCallOwnerSocketId(payload?.ownerSocketId ?? null)
       setParticipants(nextParticipants)
+      setMutedBySocketId(nextMuted)
+    }
+
+    const onRestore = async (payload: CallRestorePayload) => {
+      const manager = managerRef.current
+      if (!manager) return
+
+      // Refresh/reconnect: restore call membership + reconnect peers automatically.
+      toast.dismiss(joinToastIdRef.current)
+
+      await manager.initLocalStream()
+      setInCall(true)
+
+      const nextMuted = !!payload?.isMuted
+      const stream = manager.getLocalStream()
+      if (stream) {
+        for (const track of stream.getAudioTracks()) {
+          track.enabled = !nextMuted
+        }
+      }
+      setIsMuted(nextMuted)
+
+      // Ensure we show call as active and track owner socket if provided.
+      setCallActive(true)
+      setCallStartedAt((prev) => prev ?? Date.now())
+      setCallOwnerSocketId(payload?.ownerSocketId ?? null)
+
+      const existingUsers = Array.isArray(payload?.existingUsers)
+        ? payload.existingUsers.filter(Boolean)
+        : []
+      if (existingUsers.length > 0) {
+        void handleExistingUsers(existingUsers)
+      }
     }
 
     const onOffer = async (payload: OfferEventPayload) => {
@@ -486,6 +567,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setCallStartedAt(null)
       setParticipants([])
       setCallOwnerSocketId(null)
+      setMutedBySocketId({})
       setIsMuted(false)
       toast.dismiss(joinToastIdRef.current)
     }
@@ -496,6 +578,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setCallStartedAt(null)
       setParticipants([])
       setCallOwnerSocketId(null)
+      setMutedBySocketId({})
       setIsMuted(false)
       toast.dismiss(joinToastIdRef.current)
     }
@@ -510,6 +593,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     socket.on("call:existing-users", onExistingUsers)
     socket.on("call:ringing", onRinging)
     socket.on("call:presence", onPresence)
+    socket.on("call:restore", onRestore)
     socket.on("call:offer", onOffer)
     socket.on("call:answer", onAnswer)
     socket.on("call:ice", onIce)
@@ -521,6 +605,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       socket.off("call:existing-users", onExistingUsers)
       socket.off("call:ringing", onRinging)
       socket.off("call:presence", onPresence)
+      socket.off("call:restore", onRestore)
       socket.off("call:offer", onOffer)
       socket.off("call:answer", onAnswer)
       socket.off("call:ice", onIce)
@@ -549,9 +634,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
       isMuted,
       toggleMute,
       participants,
+      mutedBySocketId,
       callOwnerSocketId,
     }),
-    [callActive, callOwnerSocketId, callStartedAt, endCallForAll, inCall, isMuted, joinCall, leaveCall, participants, startCall, toggleMute],
+    [callActive, callOwnerSocketId, callStartedAt, endCallForAll, inCall, isMuted, joinCall, leaveCall, mutedBySocketId, participants, startCall, toggleMute],
   )
 
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>
