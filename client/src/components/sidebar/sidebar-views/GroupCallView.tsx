@@ -21,6 +21,8 @@ function GroupCallView() {
         joinCall,
         leaveCall,
         endCallForAll,
+        muteUser,
+        muteAll,
         inCall,
         callActive,
         callStartedAt,
@@ -32,6 +34,8 @@ function GroupCallView() {
     } = useCall()
 
     const isOwner = currentUser?.role === "OWNER"
+    const isAdmin = currentUser?.role === "ADMIN"
+    const canHost = isOwner || isAdmin
 
     const selfSocketId = socket?.id
     const participantInfos = useMemo(() => {
@@ -39,10 +43,14 @@ function GroupCallView() {
             .map((socketId) => {
                 const matched = users.find((u) => u.socketId === socketId)
                 const username = matched?.username || "Unknown"
+                const userId = matched?.userId || null
+                const role = matched?.role || null
                 const isSelf = !!selfSocketId && socketId === selfSocketId
                 return {
                     socketId,
                     username,
+                    userId,
+                    role,
                     isSelf,
                     isCallOwner:
                         !!callOwnerSocketId && socketId === callOwnerSocketId,
@@ -100,6 +108,8 @@ function GroupCallView() {
             ? "Muted"
             : "Mic on"
         : "Not connected"
+
+    const canModerateMute = isOwner || isAdmin
 
     return (
         <div
@@ -171,20 +181,36 @@ function GroupCallView() {
                             {isMuted ? <IoMicOff size={18} /> : <IoMic size={18} />}
                         </button>
 
-                        {isOwner ? (
+                        {canHost ? (
                             callActive ? (
-                                <button
-                                    className={
-                                        actionButtonBase +
-                                        " bg-danger text-white hover:opacity-90"
-                                    }
-                                    onClick={endCallForAll}
-                                    disabled={!callActive}
-                                    title="End meeting"
-                                >
-                                    <IoCall size={16} />
-                                    End
-                                </button>
+                                <>
+                                    {isOwner && (
+                                        <button
+                                            className={
+                                                actionButtonBase +
+                                                " bg-dark text-white hover:bg-darkHover"
+                                            }
+                                            onClick={() => muteAll(true)}
+                                            disabled={!callActive || participantInfos.length <= 1}
+                                            title="Mute all participants"
+                                        >
+                                            <IoMicOff size={16} />
+                                            Mute all
+                                        </button>
+                                    )}
+                                    <button
+                                        className={
+                                            actionButtonBase +
+                                            " bg-danger text-white hover:opacity-90"
+                                        }
+                                        onClick={endCallForAll}
+                                        disabled={!callActive}
+                                        title="End meeting"
+                                    >
+                                        <IoCall size={16} />
+                                        End
+                                    </button>
+                                </>
                             ) : (
                                 <button
                                     className={
@@ -316,6 +342,31 @@ function GroupCallView() {
                                                         <IoMic size={18} />
                                                     )}
                                                 </div>
+
+                                                {canModerateMute && !p.isSelf && p.userId && (
+                                                    <button
+                                                        className={
+                                                            iconButtonBase +
+                                                            " bg-dark text-gray-200 hover:bg-darkHover"
+                                                        }
+                                                        onClick={() => muteUser(p.userId as string, true)}
+                                                        disabled={
+                                                            p.isMuted ||
+                                                            p.role === "OWNER" ||
+                                                            (isAdmin && p.role !== "USER")
+                                                        }
+                                                        aria-label="Mute participant"
+                                                        title={
+                                                            p.role === "OWNER"
+                                                                ? "Cannot mute the room owner"
+                                                                : p.isMuted
+                                                                  ? "Already muted"
+                                                                  : "Mute participant"
+                                                        }
+                                                    >
+                                                        <IoMicOff size={18} />
+                                                    </button>
+                                                )}
                                             </div>
                                         )
                                     })}

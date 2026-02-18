@@ -24,5 +24,10 @@ export enum AuditAction {
 
     // Fallback/Generic
     ROLE_CHANGED = "ROLE_CHANGED",
-    ACTION_UNKNOWN = "ACTION_UNKNOWN"
+    ACTION_UNKNOWN = "ACTION_UNKNOWN",
+
+    CALL_STARTED = "CALL_STARTED",
+    CALL_JOINED = "CALL_JOINED",
+    CALL_LEFT = "CALL_LEFT",
+    CALL_ENDED = "CALL_ENDED"
 }

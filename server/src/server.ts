@@ -35,7 +35,7 @@ type ActiveCallState = {
 	ownerUserId: string
 	// Persist membership across reconnects by tracking the stable userId.
 	participantsByUserId: Map<string, string> // userId -> socketId
-	mutedByUserId: Map<string, boolean>
+	selfMutedByUserId: Map<string, boolean>
 	pendingDisconnectByUserId: Map<string, NodeJS.Timeout>
 }
 
@@ -106,7 +106,7 @@ io.on("connection", (socket) => {
 		const mutedBySocketId: Record<string, boolean> = {}
 		for (const [userId, socketId] of state.participantsByUserId.entries()) {
 			if (!socketId) continue
-			mutedBySocketId[socketId] = !!state.mutedByUserId.get(userId)
+			mutedBySocketId[socketId] = !!state.selfMutedByUserId.get(userId)
 		}
 
 		io.to(targetSocketId).emit("call:presence", {
@@ -124,7 +124,7 @@ io.on("connection", (socket) => {
 		const mutedBySocketId: Record<string, boolean> = {}
 		for (const [userId, socketId] of state.participantsByUserId.entries()) {
 			if (!socketId) continue
-			mutedBySocketId[socketId] = !!state.mutedByUserId.get(userId)
+			mutedBySocketId[socketId] = !!state.selfMutedByUserId.get(userId)
 		}
 
 		io.to(roomId).emit("call:presence", {
@@ -335,7 +335,7 @@ io.on("connection", (socket) => {
 							io.to(socket.id).emit("call:restore", {
 								ownerSocketId: callState.ownerSocketId,
 								existingUsers,
-								isMuted: !!callState.mutedByUserId.get(dbUserId),
+								isMuted: !!callState.selfMutedByUserId.get(dbUserId),
 							})
 							broadcastCallPresence(roomId)
 							emitCallPresenceToSocket(socket.id, roomId)
@@ -371,12 +371,14 @@ io.on("connection", (socket) => {
 			return !!target && target.roomId === roomId
 		}
 
-		// Owner starts a call (ringing). No one is auto-joined except owner.
+		// Owner/Admin starts a call (ringing). No one is auto-joined except the starter.
 		socket.on("call:start", ({ roomId }: { roomId: string }) => {
-			const user = userModel.getUserBySocketId(socket.id)
-			if (!user) return
-			if (!roomId || user.roomId !== roomId) return
-			if (user.role !== RoomRole.OWNER) return
+			void (async () => {
+				const user = userModel.getUserBySocketId(socket.id)
+				if (!user) return
+				if (!roomId || user.roomId !== roomId) return
+				const role = (await getUserRoomRole(roomId, user.userId)) ?? (user.role as RoomRole) ?? RoomRole.USER
+				if (role !== RoomRole.OWNER && role !== RoomRole.ADMIN) return
 
 			const existing = activeCallsByRoom.get(roomId)
 			if (existing) {
@@ -390,11 +392,25 @@ io.on("connection", (socket) => {
 				ownerSocketId: socket.id,
 				ownerUserId: user.userId,
 				participantsByUserId: new Map([[user.userId, socket.id]]),
-				mutedByUserId: new Map([[user.userId, false]]),
+				selfMutedByUserId: new Map([[user.userId, false]]),
 				pendingDisconnectByUserId: new Map(),
+			})
+			logAction({
+				roomId,
+				actorId: user.userId,
+				actorRole: role,
+				action: AuditAction.CALL_STARTED,
+				targetType: "ROOM",
+				targetId: roomId,
+				targetName: "Voice Call",
+				metadata: {
+					startedAt: new Date(),
+					startedBy: user.username,
+				},
 			})
 			io.to(roomId).emit("call:ringing", { ownerSocketId: socket.id })
 			broadcastCallPresence(roomId)
+		})()
 		})
 
 		// Users join an active call explicitly. Returns current participants to connect to.
@@ -415,14 +431,32 @@ io.on("connection", (socket) => {
 					return
 				}
 
+				const wasAlreadyParticipant = state.participantsByUserId.has(user.userId)
 				clearPendingDisconnect(state, user.userId)
 				state.participantsByUserId.set(user.userId, socket.id)
-				if (!state.mutedByUserId.has(user.userId)) {
-					state.mutedByUserId.set(user.userId, false)
+				if (!state.selfMutedByUserId.has(user.userId)) {
+					state.selfMutedByUserId.set(user.userId, false)
 				}
 				if (state.ownerUserId === user.userId) {
 					state.ownerSocketId = socket.id
 				}
+
+				if (!wasAlreadyParticipant) {
+					logAction({
+						roomId,
+						actorId: user.userId,
+						actorRole: user.role ?? RoomRole.USER,
+						action: AuditAction.CALL_JOINED,
+						targetType: "ROOM",
+						targetId: roomId,
+						targetName: "Voice Call",
+						metadata: {
+							joinedAt: new Date(),
+							joinedBy: user.username,
+						},
+					})
+				}
+
 				const socketIds = Array.from(state.participantsByUserId.values()).filter((id) => id !== socket.id)
 				try {
 					if (typeof cb === "function") cb(socketIds)
@@ -445,9 +479,72 @@ io.on("connection", (socket) => {
 			if (!state.participantsByUserId.has(user.userId)) return
 
 			clearPendingDisconnect(state, user.userId)
-			state.mutedByUserId.set(user.userId, !!isMuted)
+			state.selfMutedByUserId.set(user.userId, !!isMuted)
 			broadcastCallPresence(roomId)
 		})
+
+		// Owner/Admin can force-mute a specific participant.
+		socket.on(
+			"call:mute-user",
+			({ roomId, targetUserId, isMuted }: { roomId: string; targetUserId: string; isMuted: boolean }) => {
+				void (async () => {
+					const actor = userModel.getUserBySocketId(socket.id)
+					if (!actor) return
+					if (!roomId || actor.roomId !== roomId) return
+					if (!targetUserId) return
+
+					const state = activeCallsByRoom.get(roomId)
+					if (!state) return
+					if (!state.participantsByUserId.has(targetUserId)) return
+
+					const actorRole = (await getUserRoomRole(roomId, actor.userId)) ?? (actor.role as RoomRole) ?? RoomRole.USER
+					if (actorRole !== RoomRole.OWNER && actorRole !== RoomRole.ADMIN) return
+
+					const targetRole = (await getUserRoomRole(roomId, targetUserId)) ?? RoomRole.USER
+					// Admins can only mute regular users; owners can mute anyone.
+					if (actorRole === RoomRole.ADMIN && targetRole !== RoomRole.USER) return
+					// Nobody can mute the room owner via this action.
+					if (targetRole === RoomRole.OWNER) return
+
+					clearPendingDisconnect(state, targetUserId)
+					state.selfMutedByUserId.set(targetUserId, !!isMuted)
+					const targetSocketId = state.participantsByUserId.get(targetUserId)
+					if (targetSocketId) {
+						io.to(targetSocketId).emit("call:force-mute", { roomId, isMuted: !!isMuted })
+					}
+					broadcastCallPresence(roomId)
+				})()
+			},
+		)
+
+		// Owner can force-mute all participants (except themselves).
+		socket.on(
+			"call:mute-all",
+			({ roomId, isMuted }: { roomId: string; isMuted: boolean }) => {
+				void (async () => {
+					const actor = userModel.getUserBySocketId(socket.id)
+					if (!actor) return
+					if (!roomId || actor.roomId !== roomId) return
+
+					const state = activeCallsByRoom.get(roomId)
+					if (!state) return
+
+					const actorRole = (await getUserRoomRole(roomId, actor.userId)) ?? (actor.role as RoomRole) ?? RoomRole.USER
+					if (actorRole !== RoomRole.OWNER) return
+
+					for (const userId of state.participantsByUserId.keys()) {
+						if (!userId || userId === actor.userId) continue
+						clearPendingDisconnect(state, userId)
+						state.selfMutedByUserId.set(userId, !!isMuted)
+						const targetSocketId = state.participantsByUserId.get(userId)
+						if (targetSocketId) {
+							io.to(targetSocketId).emit("call:force-mute", { roomId, isMuted: !!isMuted })
+						}
+					}
+					broadcastCallPresence(roomId)
+				})()
+			},
+		)
 
 		socket.on("call:offer", ({ to, offer }: { to: string; offer: RTCSessionDescriptionInit }) => {
 			const user = userModel.getUserBySocketId(socket.id)
@@ -483,9 +580,40 @@ io.on("connection", (socket) => {
 			const state = activeCallsByRoom.get(roomId)
 			if (state) {
 				clearPendingDisconnect(state, user.userId)
+				const wasParticipant = state.participantsByUserId.has(user.userId)
 				state.participantsByUserId.delete(user.userId)
-				state.mutedByUserId.delete(user.userId)
+					state.selfMutedByUserId.delete(user.userId)
+				if (wasParticipant) {
+					logAction({
+						roomId,
+						actorId: user.userId,
+						actorRole: user.role ?? RoomRole.USER,
+						action: AuditAction.CALL_LEFT,
+						targetType: "ROOM",
+						targetId: roomId,
+						targetName: "Voice Call",
+						metadata: {
+							leftAt: new Date(),
+							leftBy: user.username,
+							reason: "left",
+						},
+					})
+				}
 				if (state.participantsByUserId.size === 0) {
+					logAction({
+						roomId,
+						actorId: user.userId,
+						actorRole: user.role ?? RoomRole.USER,
+						action: AuditAction.CALL_ENDED,
+						targetType: "ROOM",
+						targetId: roomId,
+						targetName: "Voice Call",
+						metadata: {
+							endedAt: new Date(),
+							endedBy: user.username,
+							reason: "last_participant_left",
+						},
+					})
 					activeCallsByRoom.delete(roomId)
 					io.to(roomId).emit("call:ended", { by: socket.id })
 					return
@@ -500,12 +628,31 @@ io.on("connection", (socket) => {
 
 		// Owner can end the call for everyone in the room
 		socket.on("call:end", ({ roomId }: { roomId: string }) => {
-			const user = userModel.getUserBySocketId(socket.id)
-			if (!user) return
-			if (!roomId || user.roomId !== roomId) return
-			if (user.role !== RoomRole.OWNER) return
-			activeCallsByRoom.delete(roomId)
+			void (async () => {
+				const user = userModel.getUserBySocketId(socket.id)
+				if (!user) return
+				if (!roomId || user.roomId !== roomId) return
+				const role = (await getUserRoomRole(roomId, user.userId)) ?? (user.role as RoomRole) ?? RoomRole.USER
+				if (role !== RoomRole.OWNER && role !== RoomRole.ADMIN) return
+				activeCallsByRoom.delete(roomId)
+
+			logAction({
+				roomId,
+				actorId: user.userId,
+				actorRole: role,
+				action: AuditAction.CALL_ENDED,
+				targetType: "ROOM",
+				targetId: roomId,
+				targetName: "Voice Call",
+				metadata: {
+					endedAt: new Date(),
+					endedBy: user.username,
+					reason: role === RoomRole.OWNER ? "owner_ended" : "admin_ended",
+				},
+			})
+
 			io.to(roomId).emit("call:ended", { by: socket.id })
+		})()
 		})
 
 	socket.on("disconnecting", () => {
@@ -524,12 +671,43 @@ io.on("connection", (socket) => {
 				// If they already reconnected, don't remove.
 				if (mappedSocket && mappedSocket !== leavingSocketId) return
 				cur.pendingDisconnectByUserId.delete(user.userId)
+					const wasParticipant = cur.participantsByUserId.has(user.userId)
 				cur.participantsByUserId.delete(user.userId)
-				cur.mutedByUserId.delete(user.userId)
+				cur.selfMutedByUserId.delete(user.userId)
+					if (wasParticipant) {
+						logAction({
+							roomId,
+							actorId: user.userId,
+							actorRole: user.role ?? RoomRole.USER,
+							action: AuditAction.CALL_LEFT,
+							targetType: "ROOM",
+							targetId: roomId,
+							targetName: "Voice Call",
+							metadata: {
+								leftAt: new Date(),
+								leftBy: user.username,
+								reason: "disconnect_timeout",
+							},
+						})
+					}
 				if (cur.ownerUserId === user.userId) {
 					cur.ownerSocketId = ""
 				}
 				if (cur.participantsByUserId.size === 0) {
+						logAction({
+							roomId,
+							actorId: user.userId,
+							actorRole: user.role ?? RoomRole.USER,
+							action: AuditAction.CALL_ENDED,
+							targetType: "ROOM",
+							targetId: roomId,
+							targetName: "Voice Call",
+							metadata: {
+								endedAt: new Date(),
+								endedBy: user.username,
+								reason: "disconnect_timeout_last_participant",
+							},
+						})
 					activeCallsByRoom.delete(roomId)
 					io.to(roomId).emit("call:ended", { by: leavingSocketId })
 					return

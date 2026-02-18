@@ -14,13 +14,18 @@ export interface IcePayload {
 }
 
 export interface CallContextType {
-  // Owner-only: start ringing + joins the call
+  // Owner/Admin: start ringing + joins the call
   startCall: () => Promise<void>;
   // Non-owner: joins only when callActive
   joinCall: () => Promise<void>;
   leaveCall: () => void;
-  // Owner-only: ends for everyone
+  // Owner/Admin: ends for everyone
   endCallForAll: () => Promise<void>;
+
+  // Owner/Admin moderation
+  muteUser: (targetUserId: string, isMuted: boolean) => void;
+  // Owner-only: force mute everyone (except self)
+  muteAll: (isMuted: boolean) => void;
   inCall: boolean;
   callActive: boolean;
 

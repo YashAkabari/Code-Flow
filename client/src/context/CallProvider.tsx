@@ -35,6 +35,11 @@ type CallEndedPayload = {
   by?: string
 }
 
+type CallForceMutePayload = {
+  roomId?: string
+  isMuted?: boolean
+}
+
 type CallRingingPayload = {
   ownerSocketId?: string
 }
@@ -83,6 +88,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const { currentUser } = useAppContext()
   const roomId = currentUser?.roomId
   const isOwner = currentUser?.role === "OWNER"
+  const isAdmin = currentUser?.role === "ADMIN"
+  const canHost = isOwner || isAdmin
 
   const [participants, setParticipants] = useState<string[]>([])
   const [callOwnerSocketId, setCallOwnerSocketId] = useState<string | null>(null)
@@ -277,7 +284,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const startCall = useCallback(async () => {
     if (!roomId) return
-    if (!isOwner) return
+    if (!canHost) return
     if (inCallRef.current) return
 
     const manager = managerRef.current
@@ -301,7 +308,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     // Owner starts the call (ringing). Participants must explicitly join.
     socket.emit("call:start", { roomId })
     setCallActive(true)
-  }, [isOwner, roomId, socket])
+  }, [canHost, roomId, socket])
 
   const joinCall = useCallback(async () => {
     if (!roomId) return
@@ -376,7 +383,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const endCallForAll = useCallback(async () => {
     if (!roomId) return
-    if (!isOwner) return
+    if (!canHost) return
     try {
       socket.emit("call:end", { roomId })
     } catch {
@@ -390,7 +397,32 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setMutedBySocketId({})
     setIsMuted(false)
     toast.dismiss(joinToastIdRef.current)
-  }, [isOwner, leaveCall, roomId, socket])
+  }, [canHost, leaveCall, roomId, socket])
+
+  const muteUser = useCallback(
+    (targetUserId: string, isMuted: boolean) => {
+      if (!roomId) return
+      if (!targetUserId) return
+      try {
+        socket.emit("call:mute-user", { roomId, targetUserId, isMuted: !!isMuted })
+      } catch {
+        // ignore
+      }
+    },
+    [roomId, socket],
+  )
+
+  const muteAll = useCallback(
+    (isMuted: boolean) => {
+      if (!roomId) return
+      try {
+        socket.emit("call:mute-all", { roomId, isMuted: !!isMuted })
+      } catch {
+        // ignore
+      }
+    },
+    [roomId, socket],
+  )
 
   // Socket listeners (register once per socket instance)
   useEffect(() => {
@@ -590,6 +622,21 @@ export function CallProvider({ children }: { children: ReactNode }) {
       removeRemoteAudio(peerId)
     }
 
+    const onForceMute = (payload: CallForceMutePayload) => {
+      // Server-enforced mute (moderation). Apply to local stream.
+      if (payload?.roomId && roomId && payload.roomId !== roomId) return
+
+      const nextMuted = !!payload?.isMuted
+      const manager = managerRef.current
+      const stream = manager?.getLocalStream()
+      if (stream) {
+        for (const track of stream.getAudioTracks()) {
+          track.enabled = !nextMuted
+        }
+      }
+      setIsMuted(nextMuted)
+    }
+
     socket.on("call:existing-users", onExistingUsers)
     socket.on("call:ringing", onRinging)
     socket.on("call:presence", onPresence)
@@ -599,6 +646,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     socket.on("call:ice", onIce)
     socket.on("call:peer-left", onPeerLeft)
     socket.on("call:ended", onCallEnded)
+    socket.on("call:force-mute", onForceMute)
     socket.on("disconnect", onDisconnect)
 
     return () => {
@@ -611,9 +659,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
       socket.off("call:ice", onIce)
       socket.off("call:peer-left", onPeerLeft)
       socket.off("call:ended", onCallEnded)
+      socket.off("call:force-mute", onForceMute)
       socket.off("disconnect", onDisconnect)
     }
-  }, [flushPendingIce, getOrCreatePeer, handleExistingUsers, isOwner, joinCall, leaveCall, queueIceCandidate, removeRemoteAudio, socket])
+  }, [flushPendingIce, getOrCreatePeer, handleExistingUsers, joinCall, leaveCall, queueIceCandidate, removeRemoteAudio, roomId, socket])
 
   // Cleanup on unmount
   useEffect(() => {
@@ -628,6 +677,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
       joinCall,
       leaveCall,
       endCallForAll,
+      muteUser,
+      muteAll,
       inCall,
       callActive,
       callStartedAt,
@@ -637,7 +688,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       mutedBySocketId,
       callOwnerSocketId,
     }),
-    [callActive, callOwnerSocketId, callStartedAt, endCallForAll, inCall, isMuted, joinCall, leaveCall, mutedBySocketId, participants, startCall, toggleMute],
+    [callActive, callOwnerSocketId, callStartedAt, endCallForAll, inCall, isMuted, joinCall, leaveCall, muteAll, muteUser, mutedBySocketId, participants, startCall, toggleMute],
   )
 
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>

@@ -78,6 +78,10 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
             case AuditAction.ROOM_CREATED: return "🎉"
             case AuditAction.USER_JOINED_ROOM: return "👋"
             case AuditAction.USER_LEFT_ROOM: return "🚪"
+            case AuditAction.CALL_STARTED: return "📞"
+            case AuditAction.CALL_JOINED: return "🔊"
+            case AuditAction.CALL_LEFT: return "🔇"
+            case AuditAction.CALL_ENDED: return "📴"
             case AuditAction.DIRECTORY_CREATED: return "📁"
             case AuditAction.FILE_CREATED: return "📄"
             case AuditAction.FILE_DELETED: return "🗑️"
@@ -108,6 +112,10 @@ const ActivityLogs: React.FC<ActivityLogsProps> = ({ roomId, onClose }) => {
             case AuditAction.ROOM_CREATED: return `${actor} created the room`
             case AuditAction.USER_JOINED_ROOM: return `${actor} joined the room`
             case AuditAction.USER_LEFT_ROOM: return `${actor} left the room`
+            case AuditAction.CALL_STARTED: return `${actor} started a voice call`
+            case AuditAction.CALL_JOINED: return `${actor} joined the voice call`
+            case AuditAction.CALL_LEFT: return `${actor} left the voice call`
+            case AuditAction.CALL_ENDED: return `${actor} ended the voice call`
             case AuditAction.DIRECTORY_CREATED: {
                 // targetName already contains fullPath like "parent/folderName"
                 const dirPath = log.targetName || log.metadata?.fullPath || log.metadata?.directoryName || "folder"

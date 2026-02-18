@@ -23,7 +23,11 @@ export enum AuditAction {
     FILE_PERMISSION_CHANGED = "FILE_PERMISSION_CHANGED",
     FILE_MANAGE_PERMISSION_CHANGED = "FILE_MANAGE_PERMISSION_CHANGED",
     DRAWING_PERMISSION_CHANGED = "DRAWING_PERMISSION_CHANGED",
-    ROLE_CHANGED = "ROLE_CHANGED"
+    ROLE_CHANGED = "ROLE_CHANGED",
+    CALL_STARTED = "CALL_STARTED",
+    CALL_JOINED = "CALL_JOINED",
+    CALL_LEFT = "CALL_LEFT",
+    CALL_ENDED = "CALL_ENDED"
 }
 
 
@@ -37,7 +41,7 @@ export interface AuditLog {
     actorName: string // Flattened helper
     actorRole: RoomRole
     action: string
-    targetType: "ROOM" | "FILE" | "DIRECTORY" | "USER" | "EXECUTION"
+    targetType: "ROOM" | "FILE" | "DIRECTORY" | "USER" | "EXECUTION "
     targetId?: string
     targetName?: string // Populated helper
     metadata?: Record<string, any>
