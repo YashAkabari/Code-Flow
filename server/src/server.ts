@@ -371,6 +371,21 @@ io.on("connection", (socket) => {
 			return !!target && target.roomId === roomId
 		}
 
+		// Only forward WebRTC signaling between sockets that are currently in the active call.
+		// This prevents kicked/left users from being re-invited by stale peers without re-joining.
+		const isInSameActiveCall = (fromSocketId: string, toSocketId: string, roomId: string): boolean => {
+			const state = activeCallsByRoom.get(roomId)
+			if (!state) return false
+			const fromUser = userModel.getUserBySocketId(fromSocketId)
+			const toUser = userModel.getUserBySocketId(toSocketId)
+			if (!fromUser || !toUser) return false
+			if (fromUser.roomId !== roomId || toUser.roomId !== roomId) return false
+			return (
+				state.participantsByUserId.get(fromUser.userId) === fromSocketId &&
+				state.participantsByUserId.get(toUser.userId) === toSocketId
+			)
+		}
+
 		// Owner/Admin starts a call (ringing). No one is auto-joined except the starter.
 		socket.on("call:start", ({ roomId }: { roomId: string }) => {
 			void (async () => {
@@ -455,6 +470,26 @@ io.on("connection", (socket) => {
 							joinedBy: user.username,
 						},
 					})
+
+					// Notify room OWNER/ADMIN (toast-only UX) that someone joined the call.
+					void (async () => {
+						try {
+							const connected = userModel.getUsersInRoom(roomId)
+							for (const u of connected) {
+								if (!u?.socketId) continue
+								if (u.userId === user.userId) continue
+								const role = (await getUserRoomRole(roomId, u.userId)) ?? (u.role as RoomRole) ?? RoomRole.USER
+								if (role !== RoomRole.OWNER && role !== RoomRole.ADMIN) continue
+								io.to(u.socketId).emit("call:joined-notify", {
+									roomId,
+									userId: user.userId,
+									username: user.username,
+								})
+							}
+						} catch {
+							// ignore
+						}
+					})()
 				}
 
 				const socketIds = Array.from(state.participantsByUserId.values()).filter((id) => id !== socket.id)
@@ -517,7 +552,94 @@ io.on("connection", (socket) => {
 			},
 		)
 
-		// Owner can force-mute all participants (except themselves).
+		// Call owner (the starter) and room Owner/Admin can kick a participant from the call.
+		socket.on(
+			"call:kick-user",
+			({ roomId, targetUserId }: { roomId: string; targetUserId: string }) => {
+				void (async () => {
+					const actor = userModel.getUserBySocketId(socket.id)
+					if (!actor) return
+					if (!roomId || actor.roomId !== roomId) return
+					if (!targetUserId) return
+					if (targetUserId === actor.userId) return
+
+					const state = activeCallsByRoom.get(roomId)
+					if (!state) return
+					if (!state.participantsByUserId.has(targetUserId)) return
+
+					const actorRole =
+						(await getUserRoomRole(roomId, actor.userId)) ?? (actor.role as RoomRole) ?? RoomRole.USER
+					const isCallOwner = state.ownerUserId === actor.userId
+
+					// Keep basic moderation for the call starter even if role changes.
+					const effectiveRole: RoomRole = isCallOwner && actorRole === RoomRole.USER ? RoomRole.ADMIN : actorRole
+					if (!isCallOwner && effectiveRole !== RoomRole.OWNER && effectiveRole !== RoomRole.ADMIN) return
+
+					const targetRole = (await getUserRoomRole(roomId, targetUserId)) ?? RoomRole.USER
+					// Never allow kicking the room owner.
+					if (targetRole === RoomRole.OWNER) return
+					// Admins can only kick regular users.
+					if (effectiveRole === RoomRole.ADMIN && targetRole !== RoomRole.USER) return
+					// Only the room OWNER can kick the call starter.
+					if (targetUserId === state.ownerUserId && effectiveRole !== RoomRole.OWNER) return
+
+					const targetUser = userModel.getUsersInRoom(roomId).find((u) => u.userId === targetUserId)
+
+					void logAction({
+						roomId,
+						actorId: actor.userId,
+						actorRole,
+						action: AuditAction.CALL_KICKED,
+						targetType: "USER",
+						targetId: targetUserId,
+						targetName: targetUser?.username || "User",
+						metadata: {
+							targetUserId,
+							targetUserName: targetUser?.username,
+							kickedAt: new Date(),
+							kickedBy: actor.username,
+							kickedByUserId: actor.userId,
+							callOwnerUserId: state.ownerUserId,
+						},
+					})
+
+					clearPendingDisconnect(state, targetUserId)
+					const targetSocketId = state.participantsByUserId.get(targetUserId)
+					state.participantsByUserId.delete(targetUserId)
+					state.selfMutedByUserId.delete(targetUserId)
+
+					if (targetSocketId) {
+						io.to(targetSocketId).emit("call:kicked", { roomId, by: socket.id })
+						io.to(roomId).emit("call:peer-left", { peerId: targetSocketId })
+					}
+
+					if (state.participantsByUserId.size === 0) {
+						activeCallsByRoom.delete(roomId)
+						io.to(roomId).emit("call:ended", { by: socket.id })
+						return
+					}
+
+					// If the call starter was kicked, transfer "host" to a remaining participant.
+					if (targetUserId === state.ownerUserId) {
+						let nextOwnerUserId: string | null = null
+						if (state.participantsByUserId.has(actor.userId)) {
+							nextOwnerUserId = actor.userId
+						} else {
+							nextOwnerUserId = state.participantsByUserId.keys().next().value ?? null
+						}
+
+						if (nextOwnerUserId) {
+							state.ownerUserId = nextOwnerUserId
+							state.ownerSocketId = state.participantsByUserId.get(nextOwnerUserId) || ""
+						}
+					}
+
+					broadcastCallPresence(roomId)
+				})()
+			},
+		)
+
+		// Owner/Admin can force-mute participants.
 		socket.on(
 			"call:mute-all",
 			({ roomId, isMuted }: { roomId: string; isMuted: boolean }) => {
@@ -530,10 +652,15 @@ io.on("connection", (socket) => {
 					if (!state) return
 
 					const actorRole = (await getUserRoomRole(roomId, actor.userId)) ?? (actor.role as RoomRole) ?? RoomRole.USER
-					if (actorRole !== RoomRole.OWNER) return
+					if (actorRole !== RoomRole.OWNER && actorRole !== RoomRole.ADMIN) return
 
 					for (const userId of state.participantsByUserId.keys()) {
 						if (!userId || userId === actor.userId) continue
+						if (actorRole === RoomRole.ADMIN) {
+							const targetRole = (await getUserRoomRole(roomId, userId)) ?? RoomRole.USER
+							// Admins can only mute regular users.
+							if (targetRole !== RoomRole.USER) continue
+						}
 						clearPendingDisconnect(state, userId)
 						state.selfMutedByUserId.set(userId, !!isMuted)
 						const targetSocketId = state.participantsByUserId.get(userId)
@@ -552,6 +679,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			if (!to || !offer) return
 			if (!isSameRoom(to, roomId)) return
+			if (!isInSameActiveCall(socket.id, to, roomId)) return
 			io.to(to).emit("call:offer", { from: socket.id, offer })
 		})
 
@@ -561,6 +689,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			if (!to || !answer) return
 			if (!isSameRoom(to, roomId)) return
+			if (!isInSameActiveCall(socket.id, to, roomId)) return
 			io.to(to).emit("call:answer", { from: socket.id, answer })
 		})
 
@@ -570,6 +699,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			if (!to || !candidate) return
 			if (!isSameRoom(to, roomId)) return
+			if (!isInSameActiveCall(socket.id, to, roomId)) return
 			io.to(to).emit("call:ice", { from: socket.id, candidate })
 		})
 

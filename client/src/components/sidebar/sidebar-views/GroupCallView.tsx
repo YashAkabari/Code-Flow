@@ -3,7 +3,7 @@ import { useCall } from "@/context/CallProvider"
 import { useSocket } from "@/context/SocketContext"
 import useResponsive from "@/hooks/useResponsive"
 import { useEffect, useMemo, useState } from "react"
-import { IoCall, IoMic, IoMicOff, IoPlay } from "react-icons/io5"
+import { IoCall, IoClose, IoMic, IoMicOff, IoPlay } from "react-icons/io5"
 
 function formatDuration(totalSeconds: number): string {
     const s = Math.max(0, Math.floor(totalSeconds))
@@ -22,6 +22,7 @@ function GroupCallView() {
         leaveCall,
         endCallForAll,
         muteUser,
+        kickUser,
         muteAll,
         inCall,
         callActive,
@@ -33,8 +34,15 @@ function GroupCallView() {
         callOwnerSocketId,
     } = useCall()
 
-    const isOwner = currentUser?.role === "OWNER"
-    const isAdmin = currentUser?.role === "ADMIN"
+    const selfRole = useMemo(() => {
+        const selfId = currentUser?.userId
+        if (!selfId) return currentUser?.role || null
+        const fromRoster = users.find((u) => u.userId === selfId)?.role
+        return fromRoster || currentUser?.role || null
+    }, [currentUser?.role, currentUser?.userId, users])
+
+    const isOwner = selfRole === "OWNER"
+    const isAdmin = selfRole === "ADMIN"
     const canHost = isOwner || isAdmin
 
     const selfSocketId = socket?.id
@@ -94,6 +102,10 @@ function GroupCallView() {
         "inline-flex h-10 w-10 items-center justify-center rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-60 " +
         focusRing
 
+    const miniIconButtonBase =
+        "inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-60 " +
+        focusRing
+
     const statusPillBase =
         "inline-flex items-center gap-2 rounded-lg border border-darkHover bg-dark px-2 py-1 text-xs font-semibold text-gray-200"
 
@@ -110,6 +122,12 @@ function GroupCallView() {
         : "Not connected"
 
     const canModerateMute = isOwner || isAdmin
+
+    const muteAllDisabled =
+        !callActive ||
+        (isAdmin
+            ? !participantInfos.some((p) => !p.isSelf && p.role === "USER")
+            : participantInfos.length <= 1)
 
     return (
         <div
@@ -184,15 +202,15 @@ function GroupCallView() {
                         {canHost ? (
                             callActive ? (
                                 <>
-                                    {isOwner && (
+                                    {(isOwner || isAdmin) && (
                                         <button
                                             className={
                                                 actionButtonBase +
                                                 " bg-dark text-white hover:bg-darkHover"
                                             }
                                             onClick={() => muteAll(true)}
-                                            disabled={!callActive || participantInfos.length <= 1}
-                                            title="Mute all participants"
+                                            disabled={muteAllDisabled}
+                                            title={isAdmin ? "Mute all users" : "Mute all participants"}
                                         >
                                             <IoMicOff size={16} />
                                             Mute all
@@ -288,6 +306,43 @@ function GroupCallView() {
                                                 ?.trim()
                                                 ?.[0]?.toUpperCase() || "?"
 
+                                        const canMuteParticipant =
+                                            canModerateMute &&
+                                            !p.isSelf &&
+                                            !!p.userId
+
+                                        const canKickParticipant =
+                                            !p.isSelf &&
+                                            !!p.userId &&
+                                            ((isOwner && p.role !== "OWNER") ||
+                                                (isAdmin && p.role === "USER"))
+
+                                        const muteParticipantDisabled =
+                                            !canMuteParticipant ||
+                                            p.isMuted ||
+                                            p.role === "OWNER" ||
+                                            (isAdmin && p.role !== "USER")
+
+                                        const muteParticipantTitle = !canMuteParticipant
+                                            ? p.isSelf
+                                                ? p.isMuted
+                                                    ? "Your mic is muted"
+                                                    : "Your mic is on"
+                                                : p.isMuted
+                                                  ? "Mic muted"
+                                                  : "Mic on"
+                                            : p.role === "OWNER"
+                                              ? "Cannot mute the room owner"
+                                              : p.isMuted
+                                                ? "Already muted"
+                                                : "Mute participant"
+
+                                                                                const kickParticipantTitle = !canKickParticipant
+                                                                                        ? ""
+                                                                                        : isAdmin
+                                                                                            ? "Kick user from call"
+                                                                                            : "Kick from call"
+
                                         return (
                                             <div
                                                 key={p.socketId}
@@ -319,54 +374,59 @@ function GroupCallView() {
                                                     </div>
                                                 </div>
 
-                                                <div
-                                                    className={
-                                                        "flex h-9 w-9 items-center justify-center rounded-lg " +
-                                                        (p.isMuted
-                                                            ? "bg-danger text-white"
-                                                            : "bg-primary text-black")
-                                                    }
-                                                    title={
-                                                        p.isSelf
-                                                            ? p.isMuted
-                                                                ? "Your mic is muted"
-                                                                : "Your mic is on"
-                                                            : p.isMuted
-                                                              ? "Mic muted"
-                                                              : "Mic on"
-                                                    }
-                                                >
-                                                    {p.isMuted ? (
-                                                        <IoMicOff size={18} />
+                                                <div className="flex items-center gap-2">
+                                                    {canMuteParticipant ? (
+                                                        <button
+                                                            className={
+                                                                miniIconButtonBase +
+                                                                " " +
+                                                                (p.isMuted
+                                                                    ? "bg-danger text-white"
+                                                                    : "bg-primary text-black hover:opacity-90")
+                                                            }
+                                                            onClick={() => muteUser(p.userId as string, true)}
+                                                            disabled={muteParticipantDisabled}
+                                                            aria-label="Mute participant"
+                                                            title={muteParticipantTitle}
+                                                        >
+                                                            {p.isMuted ? (
+                                                                <IoMicOff size={18} />
+                                                            ) : (
+                                                                <IoMic size={18} />
+                                                            )}
+                                                        </button>
                                                     ) : (
-                                                        <IoMic size={18} />
+                                                        <div
+                                                            className={
+                                                                "flex h-9 w-9 items-center justify-center rounded-lg " +
+                                                                (p.isMuted
+                                                                    ? "bg-danger text-white"
+                                                                    : "bg-primary text-black")
+                                                            }
+                                                            title={muteParticipantTitle}
+                                                        >
+                                                            {p.isMuted ? (
+                                                                <IoMicOff size={18} />
+                                                            ) : (
+                                                                <IoMic size={18} />
+                                                            )}
+                                                        </div>
+                                                    )}
+
+                                                    {canKickParticipant && (
+                                                        <button
+                                                            className={
+                                                                miniIconButtonBase +
+                                                                " bg-danger text-white hover:opacity-90"
+                                                            }
+                                                            onClick={() => kickUser(p.userId as string)}
+                                                            aria-label="Kick from call"
+                                                            title={kickParticipantTitle}
+                                                        >
+                                                            <IoClose size={18} />
+                                                        </button>
                                                     )}
                                                 </div>
-
-                                                {canModerateMute && !p.isSelf && p.userId && (
-                                                    <button
-                                                        className={
-                                                            iconButtonBase +
-                                                            " bg-dark text-gray-200 hover:bg-darkHover"
-                                                        }
-                                                        onClick={() => muteUser(p.userId as string, true)}
-                                                        disabled={
-                                                            p.isMuted ||
-                                                            p.role === "OWNER" ||
-                                                            (isAdmin && p.role !== "USER")
-                                                        }
-                                                        aria-label="Mute participant"
-                                                        title={
-                                                            p.role === "OWNER"
-                                                                ? "Cannot mute the room owner"
-                                                                : p.isMuted
-                                                                  ? "Already muted"
-                                                                  : "Mute participant"
-                                                        }
-                                                    >
-                                                        <IoMicOff size={18} />
-                                                    </button>
-                                                )}
                                             </div>
                                         )
                                     })}

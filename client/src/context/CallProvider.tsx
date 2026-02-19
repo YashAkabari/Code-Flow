@@ -40,6 +40,11 @@ type CallForceMutePayload = {
   isMuted?: boolean
 }
 
+type CallKickedPayload = {
+  roomId?: string
+  by?: string
+}
+
 type CallRingingPayload = {
   ownerSocketId?: string
 }
@@ -54,6 +59,12 @@ type CallRestorePayload = {
   ownerSocketId?: string
   existingUsers?: string[]
   isMuted?: boolean
+}
+
+type CallJoinedNotifyPayload = {
+  roomId?: string
+  userId?: string
+  username?: string
 }
 
 const CallContext = createContext<CallContextType | null>(null)
@@ -85,10 +96,18 @@ function asSessionDescriptionInit(desc: RTCSessionDescriptionInit): RTCSessionDe
 
 export function CallProvider({ children }: { children: ReactNode }) {
   const { socket } = useSocket()
-  const { currentUser } = useAppContext()
+  const { currentUser, users } = useAppContext()
   const roomId = currentUser?.roomId
-  const isOwner = currentUser?.role === "OWNER"
-  const isAdmin = currentUser?.role === "ADMIN"
+
+  const selfRole = useMemo(() => {
+    const selfId = currentUser?.userId
+    if (!selfId) return currentUser?.role || null
+    const fromRoster = users.find((u) => u.userId === selfId)?.role
+    return fromRoster || currentUser?.role || null
+  }, [currentUser?.role, currentUser?.userId, users])
+
+  const isOwner = selfRole === "OWNER"
+  const isAdmin = selfRole === "ADMIN"
   const canHost = isOwner || isAdmin
 
   const [participants, setParticipants] = useState<string[]>([])
@@ -336,28 +355,38 @@ export function CallProvider({ children }: { children: ReactNode }) {
     })
   }, [handleExistingUsers, roomId, socket])
 
-  const leaveCall = useCallback(() => {
-    if (roomId) {
-      try {
-        socket.emit("call:leave", { roomId })
-      } catch {
-        // ignore
+  const leaveCallInternal = useCallback(
+    (opts?: { emitServerLeave?: boolean }) => {
+      const emitServerLeave = opts?.emitServerLeave ?? true
+
+      if (roomId && emitServerLeave) {
+        try {
+          socket.emit("call:leave", { roomId })
+        } catch {
+          // ignore
+        }
       }
-    }
-    const manager = managerRef.current
-    if (manager) {
-      for (const peerId of manager.getPeers().keys()) {
+
+      const manager = managerRef.current
+      if (manager) {
+        for (const peerId of manager.getPeers().keys()) {
+          removeRemoteAudio(peerId)
+        }
+        manager.cleanup()
+      }
+      pendingIceRef.current.clear()
+      for (const [peerId] of remoteAudioRef.current) {
         removeRemoteAudio(peerId)
       }
-      manager.cleanup()
-    }
-    pendingIceRef.current.clear()
-    for (const [peerId] of remoteAudioRef.current) {
-      removeRemoteAudio(peerId)
-    }
-    setInCall(false)
-    setIsMuted(false)
-  }, [removeRemoteAudio, roomId, socket])
+      setInCall(false)
+      setIsMuted(false)
+    },
+    [removeRemoteAudio, roomId, socket],
+  )
+
+  const leaveCall = useCallback(() => {
+    leaveCallInternal({ emitServerLeave: true })
+  }, [leaveCallInternal])
 
   const toggleMute = useCallback(() => {
     const manager = managerRef.current
@@ -423,6 +452,19 @@ export function CallProvider({ children }: { children: ReactNode }) {
     },
     [roomId, socket],
   )
+
+    const kickUser = useCallback(
+      (targetUserId: string) => {
+        if (!roomId) return
+        if (!targetUserId) return
+        try {
+          socket.emit("call:kick-user", { roomId, targetUserId })
+        } catch {
+          // ignore
+        }
+      },
+      [roomId, socket],
+    )
 
   // Socket listeners (register once per socket instance)
   useEffect(() => {
@@ -637,6 +679,20 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setIsMuted(nextMuted)
     }
 
+    const onKicked = (payload: CallKickedPayload) => {
+      if (payload?.roomId && roomId && payload.roomId !== roomId) return
+      toast.error("You were removed from the call")
+      // Local-only cleanup. Server already removed us from call state.
+      leaveCallInternal({ emitServerLeave: false })
+    }
+
+    const onJoinedNotify = (payload: CallJoinedNotifyPayload) => {
+      if (payload?.roomId && roomId && payload.roomId !== roomId) return
+      if (!payload?.username) return
+      if (!isOwner && !isAdmin) return
+      toast(`${payload.username} joined the call`)
+    }
+
     socket.on("call:existing-users", onExistingUsers)
     socket.on("call:ringing", onRinging)
     socket.on("call:presence", onPresence)
@@ -647,6 +703,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     socket.on("call:peer-left", onPeerLeft)
     socket.on("call:ended", onCallEnded)
     socket.on("call:force-mute", onForceMute)
+    socket.on("call:kicked", onKicked)
+    socket.on("call:joined-notify", onJoinedNotify)
     socket.on("disconnect", onDisconnect)
 
     return () => {
@@ -660,9 +718,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
       socket.off("call:peer-left", onPeerLeft)
       socket.off("call:ended", onCallEnded)
       socket.off("call:force-mute", onForceMute)
+      socket.off("call:kicked", onKicked)
+      socket.off("call:joined-notify", onJoinedNotify)
       socket.off("disconnect", onDisconnect)
     }
-  }, [flushPendingIce, getOrCreatePeer, handleExistingUsers, joinCall, leaveCall, queueIceCandidate, removeRemoteAudio, roomId, socket])
+  }, [flushPendingIce, getOrCreatePeer, handleExistingUsers, isAdmin, isOwner, joinCall, leaveCall, leaveCallInternal, queueIceCandidate, removeRemoteAudio, roomId, socket])
 
   // Cleanup on unmount
   useEffect(() => {
@@ -678,6 +738,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       leaveCall,
       endCallForAll,
       muteUser,
+      kickUser,
       muteAll,
       inCall,
       callActive,
@@ -688,7 +749,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       mutedBySocketId,
       callOwnerSocketId,
     }),
-    [callActive, callOwnerSocketId, callStartedAt, endCallForAll, inCall, isMuted, joinCall, leaveCall, muteAll, muteUser, mutedBySocketId, participants, startCall, toggleMute],
+    [callActive, callOwnerSocketId, callStartedAt, endCallForAll, inCall, isMuted, joinCall, leaveCall, kickUser, muteAll, muteUser, mutedBySocketId, participants, startCall, toggleMute],
   )
 
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>

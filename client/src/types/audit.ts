@@ -27,7 +27,8 @@ export enum AuditAction {
     CALL_STARTED = "CALL_STARTED",
     CALL_JOINED = "CALL_JOINED",
     CALL_LEFT = "CALL_LEFT",
-    CALL_ENDED = "CALL_ENDED"
+    CALL_ENDED = "CALL_ENDED",
+    CALL_KICKED = "CALL_KICKED"
 }
 
 

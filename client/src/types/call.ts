@@ -24,6 +24,8 @@ export interface CallContextType {
 
   // Owner/Admin moderation
   muteUser: (targetUserId: string, isMuted: boolean) => void;
+  // Call owner (starter) / Owner/Admin: remove a participant from the call
+  kickUser: (targetUserId: string) => void;
   // Owner-only: force mute everyone (except self)
   muteAll: (isMuted: boolean) => void;
   inCall: boolean;
