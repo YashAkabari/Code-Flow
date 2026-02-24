@@ -112,8 +112,8 @@ function GroupCallView() {
     const stateTitle = !callActive
         ? "No active meeting"
         : inCall
-          ? "You’re in the meeting"
-          : "Meeting is live — join when ready"
+          ? "You’re in"
+          : "Meeting is live"
 
     const micStateText = inCall
         ? isMuted
@@ -202,19 +202,33 @@ function GroupCallView() {
                         {canHost ? (
                             callActive ? (
                                 <>
-                                    {(isOwner || isAdmin) && (
+                                    {!inCall ? (
                                         <button
                                             className={
                                                 actionButtonBase +
-                                                " bg-dark text-white hover:bg-darkHover"
+                                                " bg-primary text-black hover:opacity-90"
                                             }
-                                            onClick={() => muteAll(true)}
-                                            disabled={muteAllDisabled}
-                                            title={isAdmin ? "Mute all users" : "Mute all participants"}
+                                            onClick={joinCall}
+                                            title="Join meeting"
                                         >
-                                            <IoMicOff size={16} />
-                                            Mute all
+                                            <IoPlay size={16} />
+                                            Join
                                         </button>
+                                    ) : (
+                                        (isOwner || isAdmin) && (
+                                            <button
+                                                className={
+                                                    actionButtonBase +
+                                                    " bg-dark text-white hover:bg-darkHover"
+                                                }
+                                                onClick={() => muteAll(true)}
+                                                disabled={muteAllDisabled}
+                                                title={isAdmin ? "Mute all users" : "Mute all participants"}
+                                            >
+                                                <IoMicOff size={16} />
+                                                Mute all
+                                            </button>
+                                        )
                                     )}
                                     <button
                                         className={
@@ -371,6 +385,11 @@ function GroupCallView() {
                                                                 Host
                                                             </span>
                                                         )}
+																{p.role === "OWNER" && (
+																	<span className="shrink-0 rounded-md bg-dark px-2 py-0.5 text-[10px] font-semibold text-gray-200">
+																		Owner
+																	</span>
+																)}
                                                     </div>
                                                 </div>
 

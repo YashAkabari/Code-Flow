@@ -26,20 +26,11 @@ import { canWriteFile } from "./rbac/fileWritePermissions"
 import { getRoomFileMode } from "./services/roomFilePolicyCache"
 import { canSendMessageEffective, canWriteFileEffective, canUseDrawingEffective } from "./rbac/manualPermissions"
 import { getRoomDrawingMode } from "./services/roomDrawingPolicyCache"
+import { activeCallsByRoom, type ActiveCallState, buildCallPresencePayload } from "./services/callState"
 
 dotenv.config()
 
-// In-memory call state (signaling only). Mesh is established client-side.
-type ActiveCallState = {
-	ownerSocketId: string
-	ownerUserId: string
-	// Persist membership across reconnects by tracking the stable userId.
-	participantsByUserId: Map<string, string> // userId -> socketId
-	selfMutedByUserId: Map<string, boolean>
-	pendingDisconnectByUserId: Map<string, NodeJS.Timeout>
-}
-
-const activeCallsByRoom = new Map<string, ActiveCallState>()
+// activeCallsByRoom is defined in ./services/callState so routes can coordinate.
 
 // connect to MongoDB (if configured)
 connectDB()
@@ -98,40 +89,31 @@ auditEmitter.on("log", (log) => {
 io.on("connection", (socket) => {
 	const CALL_RECONNECT_GRACE_MS = 15000
 
+	const resolveRoomOwnerUserId = async (roomId: string): Promise<string | null> => {
+		const owner = await RoomMember.findOne({ roomId, role: RoomRole.OWNER }).lean()
+		if (!owner) return null
+		return (owner.userId as unknown as { toString(): string }).toString()
+	}
+
+	const transferCallHostToRoomOwner = async (roomId: string, state: ActiveCallState) => {
+		const roomOwnerUserId = await resolveRoomOwnerUserId(roomId)
+		if (!roomOwnerUserId) return
+		state.ownerUserId = roomOwnerUserId
+		state.ownerSocketId = state.participantsByUserId.get(roomOwnerUserId) || ""
+	}
+
 	const emitCallPresenceToSocket = (targetSocketId: string, roomId: string) => {
 		const state = activeCallsByRoom.get(roomId)
 		if (!state) return
 
-		const participants = Array.from(state.participantsByUserId.values())
-		const mutedBySocketId: Record<string, boolean> = {}
-		for (const [userId, socketId] of state.participantsByUserId.entries()) {
-			if (!socketId) continue
-			mutedBySocketId[socketId] = !!state.selfMutedByUserId.get(userId)
-		}
-
-		io.to(targetSocketId).emit("call:presence", {
-			ownerSocketId: state.ownerSocketId,
-			participants,
-			mutedBySocketId,
-		})
+		io.to(targetSocketId).emit("call:presence", buildCallPresencePayload(state))
 	}
 
 	const broadcastCallPresence = (roomId: string) => {
 		const state = activeCallsByRoom.get(roomId)
 		if (!state) return
 
-		const participants = Array.from(state.participantsByUserId.values())
-		const mutedBySocketId: Record<string, boolean> = {}
-		for (const [userId, socketId] of state.participantsByUserId.entries()) {
-			if (!socketId) continue
-			mutedBySocketId[socketId] = !!state.selfMutedByUserId.get(userId)
-		}
-
-		io.to(roomId).emit("call:presence", {
-			ownerSocketId: state.ownerSocketId,
-			participants,
-			mutedBySocketId,
-		})
+		io.to(roomId).emit("call:presence", buildCallPresencePayload(state))
 	}
 
 	const clearPendingDisconnect = (state: ActiveCallState, userId: string) => {
@@ -334,13 +316,17 @@ io.on("connection", (socket) => {
 							)
 							io.to(socket.id).emit("call:restore", {
 								ownerSocketId: callState.ownerSocketId,
+								startedAt: callState.startedAt,
 								existingUsers,
 								isMuted: !!callState.selfMutedByUserId.get(dbUserId),
 							})
 							broadcastCallPresence(roomId)
 							emitCallPresenceToSocket(socket.id, roomId)
 						} else {
-							io.to(socket.id).emit("call:ringing", { ownerSocketId: callState.ownerSocketId })
+							io.to(socket.id).emit("call:ringing", {
+								ownerSocketId: callState.ownerSocketId,
+								startedAt: callState.startedAt,
+							})
 							emitCallPresenceToSocket(socket.id, roomId)
 						}
 					}
@@ -398,7 +384,10 @@ io.on("connection", (socket) => {
 			const existing = activeCallsByRoom.get(roomId)
 			if (existing) {
 				// Already active; just re-announce
-				io.to(roomId).emit("call:ringing", { ownerSocketId: existing.ownerSocketId })
+				io.to(roomId).emit("call:ringing", {
+					ownerSocketId: existing.ownerSocketId,
+					startedAt: existing.startedAt,
+				})
 				broadcastCallPresence(roomId)
 				return
 			}
@@ -406,6 +395,7 @@ io.on("connection", (socket) => {
 			activeCallsByRoom.set(roomId, {
 				ownerSocketId: socket.id,
 				ownerUserId: user.userId,
+				startedAt: Date.now(),
 				participantsByUserId: new Map([[user.userId, socket.id]]),
 				selfMutedByUserId: new Map([[user.userId, false]]),
 				pendingDisconnectByUserId: new Map(),
@@ -423,7 +413,10 @@ io.on("connection", (socket) => {
 					startedBy: user.username,
 				},
 			})
-			io.to(roomId).emit("call:ringing", { ownerSocketId: socket.id })
+			io.to(roomId).emit("call:ringing", {
+				ownerSocketId: socket.id,
+				startedAt: activeCallsByRoom.get(roomId)?.startedAt ?? Date.now(),
+			})
 			broadcastCallPresence(roomId)
 		})()
 		})
@@ -569,19 +562,15 @@ io.on("connection", (socket) => {
 
 					const actorRole =
 						(await getUserRoomRole(roomId, actor.userId)) ?? (actor.role as RoomRole) ?? RoomRole.USER
-					const isCallOwner = state.ownerUserId === actor.userId
-
-					// Keep basic moderation for the call starter even if role changes.
-					const effectiveRole: RoomRole = isCallOwner && actorRole === RoomRole.USER ? RoomRole.ADMIN : actorRole
-					if (!isCallOwner && effectiveRole !== RoomRole.OWNER && effectiveRole !== RoomRole.ADMIN) return
+					if (actorRole !== RoomRole.OWNER && actorRole !== RoomRole.ADMIN) return
 
 					const targetRole = (await getUserRoomRole(roomId, targetUserId)) ?? RoomRole.USER
 					// Never allow kicking the room owner.
 					if (targetRole === RoomRole.OWNER) return
 					// Admins can only kick regular users.
-					if (effectiveRole === RoomRole.ADMIN && targetRole !== RoomRole.USER) return
-					// Only the room OWNER can kick the call starter.
-					if (targetUserId === state.ownerUserId && effectiveRole !== RoomRole.OWNER) return
+					if (actorRole === RoomRole.ADMIN && targetRole !== RoomRole.USER) return
+					// Only the room OWNER can kick the call host (starter).
+					if (targetUserId === state.ownerUserId && actorRole !== RoomRole.OWNER) return
 
 					const targetUser = userModel.getUsersInRoom(roomId).find((u) => u.userId === targetUserId)
 
@@ -619,19 +608,9 @@ io.on("connection", (socket) => {
 						return
 					}
 
-					// If the call starter was kicked, transfer "host" to a remaining participant.
+					// If the call host was kicked, transfer host to the room OWNER.
 					if (targetUserId === state.ownerUserId) {
-						let nextOwnerUserId: string | null = null
-						if (state.participantsByUserId.has(actor.userId)) {
-							nextOwnerUserId = actor.userId
-						} else {
-							nextOwnerUserId = state.participantsByUserId.keys().next().value ?? null
-						}
-
-						if (nextOwnerUserId) {
-							state.ownerUserId = nextOwnerUserId
-							state.ownerSocketId = state.participantsByUserId.get(nextOwnerUserId) || ""
-						}
+						await transferCallHostToRoomOwner(roomId, state)
 					}
 
 					broadcastCallPresence(roomId)
@@ -704,56 +683,58 @@ io.on("connection", (socket) => {
 		})
 
 		socket.on("call:leave", ({ roomId }: { roomId: string }) => {
-			const user = userModel.getUserBySocketId(socket.id)
-			if (!user) return
-			if (!roomId || user.roomId !== roomId) return
-			const state = activeCallsByRoom.get(roomId)
-			if (state) {
-				clearPendingDisconnect(state, user.userId)
-				const wasParticipant = state.participantsByUserId.has(user.userId)
-				state.participantsByUserId.delete(user.userId)
+			void (async () => {
+				const user = userModel.getUserBySocketId(socket.id)
+				if (!user) return
+				if (!roomId || user.roomId !== roomId) return
+				const state = activeCallsByRoom.get(roomId)
+				if (state) {
+					clearPendingDisconnect(state, user.userId)
+					const wasParticipant = state.participantsByUserId.has(user.userId)
+					state.participantsByUserId.delete(user.userId)
 					state.selfMutedByUserId.delete(user.userId)
-				if (wasParticipant) {
-					logAction({
-						roomId,
-						actorId: user.userId,
-						actorRole: user.role ?? RoomRole.USER,
-						action: AuditAction.CALL_LEFT,
-						targetType: "ROOM",
-						targetId: roomId,
-						targetName: "Voice Call",
-						metadata: {
-							leftAt: new Date(),
-							leftBy: user.username,
-							reason: "left",
-						},
-					})
+					if (wasParticipant) {
+						logAction({
+							roomId,
+							actorId: user.userId,
+							actorRole: user.role ?? RoomRole.USER,
+							action: AuditAction.CALL_LEFT,
+							targetType: "ROOM",
+							targetId: roomId,
+							targetName: "Voice Call",
+							metadata: {
+								leftAt: new Date(),
+								leftBy: user.username,
+								reason: "left",
+							},
+						})
+					}
+					if (state.participantsByUserId.size === 0) {
+						logAction({
+							roomId,
+							actorId: user.userId,
+							actorRole: user.role ?? RoomRole.USER,
+							action: AuditAction.CALL_ENDED,
+							targetType: "ROOM",
+							targetId: roomId,
+							targetName: "Voice Call",
+							metadata: {
+								endedAt: new Date(),
+								endedBy: user.username,
+								reason: "last_participant_left",
+							},
+						})
+						activeCallsByRoom.delete(roomId)
+						io.to(roomId).emit("call:ended", { by: socket.id })
+						return
+					}
+					if (state.ownerUserId === user.userId) {
+						await transferCallHostToRoomOwner(roomId, state)
+					}
 				}
-				if (state.participantsByUserId.size === 0) {
-					logAction({
-						roomId,
-						actorId: user.userId,
-						actorRole: user.role ?? RoomRole.USER,
-						action: AuditAction.CALL_ENDED,
-						targetType: "ROOM",
-						targetId: roomId,
-						targetName: "Voice Call",
-						metadata: {
-							endedAt: new Date(),
-							endedBy: user.username,
-							reason: "last_participant_left",
-						},
-					})
-					activeCallsByRoom.delete(roomId)
-					io.to(roomId).emit("call:ended", { by: socket.id })
-					return
-				}
-				if (state.ownerUserId === user.userId) {
-					state.ownerSocketId = ""
-				}
-			}
-			socket.broadcast.to(roomId).emit("call:peer-left", { peerId: socket.id })
-			broadcastCallPresence(roomId)
+				socket.broadcast.to(roomId).emit("call:peer-left", { peerId: socket.id })
+				broadcastCallPresence(roomId)
+			})()
 		})
 
 		// Owner can end the call for everyone in the room
@@ -795,15 +776,16 @@ io.on("connection", (socket) => {
 			clearPendingDisconnect(state, user.userId)
 			const leavingSocketId = socket.id
 			const timer = setTimeout(() => {
-				const cur = activeCallsByRoom.get(roomId)
-				if (!cur) return
-				const mappedSocket = cur.participantsByUserId.get(user.userId)
-				// If they already reconnected, don't remove.
-				if (mappedSocket && mappedSocket !== leavingSocketId) return
-				cur.pendingDisconnectByUserId.delete(user.userId)
+				void (async () => {
+					const cur = activeCallsByRoom.get(roomId)
+					if (!cur) return
+					const mappedSocket = cur.participantsByUserId.get(user.userId)
+					// If they already reconnected, don't remove.
+					if (mappedSocket && mappedSocket !== leavingSocketId) return
+					cur.pendingDisconnectByUserId.delete(user.userId)
 					const wasParticipant = cur.participantsByUserId.has(user.userId)
-				cur.participantsByUserId.delete(user.userId)
-				cur.selfMutedByUserId.delete(user.userId)
+					cur.participantsByUserId.delete(user.userId)
+					cur.selfMutedByUserId.delete(user.userId)
 					if (wasParticipant) {
 						logAction({
 							roomId,
@@ -820,10 +802,7 @@ io.on("connection", (socket) => {
 							},
 						})
 					}
-				if (cur.ownerUserId === user.userId) {
-					cur.ownerSocketId = ""
-				}
-				if (cur.participantsByUserId.size === 0) {
+					if (cur.participantsByUserId.size === 0) {
 						logAction({
 							roomId,
 							actorId: user.userId,
@@ -838,13 +817,17 @@ io.on("connection", (socket) => {
 								reason: "disconnect_timeout_last_participant",
 							},
 						})
-					activeCallsByRoom.delete(roomId)
-					io.to(roomId).emit("call:ended", { by: leavingSocketId })
-					return
-				}
-				// Now that grace expired, let peers clean up.
-				socket.broadcast.to(roomId).emit("call:peer-left", { peerId: leavingSocketId })
-				broadcastCallPresence(roomId)
+						activeCallsByRoom.delete(roomId)
+						io.to(roomId).emit("call:ended", { by: leavingSocketId })
+						return
+					}
+					if (cur.ownerUserId === user.userId) {
+						await transferCallHostToRoomOwner(roomId, cur)
+					}
+					// Now that grace expired, let peers clean up.
+					socket.broadcast.to(roomId).emit("call:peer-left", { peerId: leavingSocketId })
+					broadcastCallPresence(roomId)
+				})()
 			}, CALL_RECONNECT_GRACE_MS)
 			state.pendingDisconnectByUserId.set(user.userId, timer)
 		} else {

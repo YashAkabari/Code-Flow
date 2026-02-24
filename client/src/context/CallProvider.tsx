@@ -47,16 +47,19 @@ type CallKickedPayload = {
 
 type CallRingingPayload = {
   ownerSocketId?: string
+  startedAt?: number
 }
 
 type CallPresencePayload = {
   ownerSocketId?: string
+  startedAt?: number
   participants?: string[]
   mutedBySocketId?: Record<string, boolean>
 }
 
 type CallRestorePayload = {
   ownerSocketId?: string
+  startedAt?: number
   existingUsers?: string[]
   isMuted?: boolean
 }
@@ -475,7 +478,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const onRinging = (payload: CallRingingPayload) => {
       // Call is active in this room (started by owner)
       setCallActive(true)
-      setCallStartedAt((prev) => prev ?? Date.now())
+
+      if (typeof payload?.startedAt === "number" && payload.startedAt > 0) {
+        setCallStartedAt(payload.startedAt)
+      } else {
+        setCallStartedAt((prev) => prev ?? Date.now())
+      }
 
       // Track owner socket id if present
       setCallOwnerSocketId(payload?.ownerSocketId ?? null)
@@ -525,7 +533,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
       // Presence implies call is active
       setCallActive(true)
-      setCallStartedAt((prev) => prev ?? Date.now())
+
+      if (typeof payload?.startedAt === "number" && payload.startedAt > 0) {
+        setCallStartedAt(payload.startedAt)
+      } else {
+        setCallStartedAt((prev) => prev ?? Date.now())
+      }
       setCallOwnerSocketId(payload?.ownerSocketId ?? null)
       setParticipants(nextParticipants)
       setMutedBySocketId(nextMuted)
@@ -552,7 +565,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
       // Ensure we show call as active and track owner socket if provided.
       setCallActive(true)
-      setCallStartedAt((prev) => prev ?? Date.now())
+
+      if (typeof payload?.startedAt === "number" && payload.startedAt > 0) {
+        setCallStartedAt(payload.startedAt)
+      } else {
+        setCallStartedAt((prev) => prev ?? Date.now())
+      }
       setCallOwnerSocketId(payload?.ownerSocketId ?? null)
 
       const existingUsers = Array.isArray(payload?.existingUsers)

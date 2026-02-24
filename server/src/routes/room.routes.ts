@@ -20,6 +20,7 @@ import { setRoomFileMode } from "../services/roomFilePolicyCache"
 import { setRoomDrawingMode } from "../services/roomDrawingPolicyCache"
 import { logAction } from "../services/auditService"
 import { AuditAction } from "../types/audit"
+import { activeCallsByRoom, buildCallPresencePayload } from "../services/callState"
 
 const router = Router()
 
@@ -252,6 +253,16 @@ router.post(
 
 		const io = getIo(req)
 		const room = await emitRoomUpdated(io, roomId)
+
+		// If the demoted admin was the call host, host falls back to the room OWNER.
+		if (oldRole === RoomRole.ADMIN) {
+			const callState = activeCallsByRoom.get(roomId)
+			if (callState && callState.ownerUserId === targetUserId && room.ownerId) {
+				callState.ownerUserId = room.ownerId
+				callState.ownerSocketId = callState.participantsByUserId.get(room.ownerId) || ""
+				io.to(roomId).emit("call:presence", buildCallPresencePayload(callState))
+			}
+		}
 		return res.json(room)
 	},
 )
@@ -297,6 +308,37 @@ router.delete(
 			io.to(socketId).emit(SocketEvent.USER_REMOVED, { roomId, userId: targetUserId })
 			const sock = io.sockets.sockets.get(socketId)
 			sock?.disconnect(true)
+		}
+
+		// If the removed user is in an active call, remove them immediately and transfer host if needed.
+		const callState = activeCallsByRoom.get(roomId)
+		if (callState) {
+			const leavingSocketId = callState.participantsByUserId.get(targetUserId)
+			const pending = callState.pendingDisconnectByUserId.get(targetUserId)
+			if (pending) {
+				clearTimeout(pending)
+				callState.pendingDisconnectByUserId.delete(targetUserId)
+			}
+
+			callState.participantsByUserId.delete(targetUserId)
+			callState.selfMutedByUserId.delete(targetUserId)
+
+			if (callState.participantsByUserId.size === 0) {
+				activeCallsByRoom.delete(roomId)
+				io.to(roomId).emit("call:ended", { by: leavingSocketId || "" })
+			} else {
+				// If they were the call host, host falls back to the room OWNER.
+				const roomAfter = await buildRoomState(roomId)
+				if (callState.ownerUserId === targetUserId && roomAfter.ownerId) {
+					callState.ownerUserId = roomAfter.ownerId
+					callState.ownerSocketId = callState.participantsByUserId.get(roomAfter.ownerId) || ""
+				}
+
+				if (leavingSocketId) {
+					io.to(roomId).emit("call:peer-left", { peerId: leavingSocketId })
+				}
+				io.to(roomId).emit("call:presence", buildCallPresencePayload(callState))
+			}
 		}
 
 		// Even if USER_REMOVED is emitted, ROOM_UPDATED must also be emitted
