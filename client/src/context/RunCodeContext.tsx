@@ -82,21 +82,21 @@ const RunCodeContextProvider = ({ children }: { children: ReactNode }) => {
             setIsRunning(true)
             const { language, version } = selectedLanguage
 
-            // Get user info for audit logging
-            let userId: string | undefined
-            if (roomId) {
-                const auth = loadRoomAuth(roomId)
-                userId = auth?.userId
-            }
+            // Load the room JWT so the server can authenticate the request
+            const auth = roomId ? loadRoomAuth(roomId) : null
+            const headers = auth?.token ? { Authorization: `Bearer ${auth.token}` } : {}
 
-            const response = await axiosInstance.post("/execute", {
-                language,
-                version,
-                files: [{ name: activeFile.name, content: activeFile.content }],
-                stdin: input,
-                roomId,
-                userId,
-            })
+            const response = await axiosInstance.post(
+                "/execute",
+                {
+                    language,
+                    version,
+                    files: [{ name: activeFile.name, content: activeFile.content }],
+                    stdin: input,
+                    roomId,
+                },
+                { headers },
+            )
             if (response.data.run.stderr) {
                 setOutput(response.data.run.stderr)
             } else {
@@ -105,11 +105,11 @@ const RunCodeContextProvider = ({ children }: { children: ReactNode }) => {
             setIsRunning(false)
             toast.dismiss()
         } catch (error: any) {
-            console.error(error.response.data)
-            console.error(error.response.data.error)
+            const msg = error?.response?.data?.message || error?.response?.data?.error || "Failed to run the code"
+            console.error("execute error:", error?.response?.data ?? error)
             setIsRunning(false)
             toast.dismiss()
-            toast.error("Failed to run the code")
+            toast.error(msg)
         }
     }
 

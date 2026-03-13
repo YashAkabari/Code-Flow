@@ -526,22 +526,20 @@ function FileContextProvider({ children }: { children: ReactNode }) {
             )
 
             // Update openFiles if the file is open
-            if (openFiles.some((file) => file.id === fileId)) {
-                setOpenFiles((prevOpenFiles) =>
-                    prevOpenFiles.map((file) => {
-                        if (file.id === fileId) {
-                            return {
-                                ...file,
-                                content: newContent,
-                            }
-                        } else {
-                            return file
+            setOpenFiles((prevOpenFiles) =>
+                prevOpenFiles.map((file) => {
+                    if (file.id === fileId) {
+                        return {
+                            ...file,
+                            content: newContent,
                         }
-                    }),
-                )
-            }
+                    } else {
+                        return file
+                    }
+                }),
+            )
         },
-        [openFiles],
+        [],
     )
 
     const renameFile = useCallback(
@@ -850,11 +848,14 @@ function FileContextProvider({ children }: { children: ReactNode }) {
         ({ fileId, newContent }: { fileId: Id; newContent: FileContent }) => {
             updateFileContent(fileId, newContent)
             // Update the content of the active file if it's the same file
-            if (activeFile?.id === fileId) {
-                setActiveFile({ ...activeFile, content: newContent })
-            }
+            setActiveFile((prev) => {
+                if (prev?.id === fileId) {
+                    return { ...prev, content: newContent }
+                }
+                return prev
+            })
         },
-        [activeFile, updateFileContent],
+        [updateFileContent],
     )
 
     const handleFileRenamed = useCallback(
@@ -884,15 +885,15 @@ function FileContextProvider({ children }: { children: ReactNode }) {
         socket.on(SocketEvent.FILE_DELETED, handleFileDeleted)
 
         return () => {
-            socket.off(SocketEvent.USER_JOINED)
-            socket.off(SocketEvent.DIRECTORY_CREATED)
-            socket.off(SocketEvent.DIRECTORY_UPDATED)
-            socket.off(SocketEvent.DIRECTORY_RENAMED)
-            socket.off(SocketEvent.DIRECTORY_DELETED)
-            socket.off(SocketEvent.FILE_CREATED)
-            socket.off(SocketEvent.FILE_UPDATED)
-            socket.off(SocketEvent.FILE_RENAMED)
-            socket.off(SocketEvent.FILE_DELETED)
+            socket.off(SocketEvent.USER_JOINED, handleUserJoined)
+            socket.off(SocketEvent.DIRECTORY_CREATED, handleDirCreated)
+            socket.off(SocketEvent.DIRECTORY_UPDATED, handleDirUpdated)
+            socket.off(SocketEvent.DIRECTORY_RENAMED, handleDirRenamed)
+            socket.off(SocketEvent.DIRECTORY_DELETED, handleDirDeleted)
+            socket.off(SocketEvent.FILE_CREATED, handleFileCreated)
+            socket.off(SocketEvent.FILE_UPDATED, handleFileUpdated)
+            socket.off(SocketEvent.FILE_RENAMED, handleFileRenamed)
+            socket.off(SocketEvent.FILE_DELETED, handleFileDeleted)
         }
     }, [
         handleDirCreated,

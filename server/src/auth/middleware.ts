@@ -23,3 +23,17 @@ export const requireJwtAuth = (req: AuthedRequest, res: Response, next: NextFunc
 		return res.status(401).json({ error: "invalid_token" })
 	}
 }
+
+/**
+ * Sets req.auth if a valid Bearer token is present, but never blocks the request.
+ * Use this when a route should work for both authenticated and anonymous users.
+ */
+export const optionalJwtAuth = (req: AuthedRequest, _res: Response, next: NextFunction) => {
+	try {
+		const token = getBearerToken(req)
+		if (token) req.auth = verifyRoomToken(token)
+	} catch {
+		// Invalid token — treat as anonymous; do not block
+	}
+	next()
+}

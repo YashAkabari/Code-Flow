@@ -131,8 +131,8 @@ export const remoteUsersField = StateField.define<DecorationSet>({
                 const newDecorations: any[] = []
 
                 for (const user of users) {
-                    // Only show decorations for users in the same file and who are typing or have selections
-                    if (!user.typing && !user.selectionStart && !user.selectionEnd) {
+                    // Skip users with no valid cursor position
+                    if (user.cursorPosition == null && !user.selectionStart && !user.selectionEnd) {
                         continue
                     }
 

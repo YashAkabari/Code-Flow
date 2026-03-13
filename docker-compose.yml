@@ -12,6 +12,25 @@ services:
       timeout: 5s
       retries: 10
 
+  piston:
+    image: ghcr.io/engineer-man/piston
+    restart: unless-stopped
+    # No host port mapping — only reachable from within the Docker network (http://piston:2000)
+    environment:
+      # Raise Piston's per-job time ceilings to match what the server sends (10 s each)
+      PISTON_RUN_TIMEOUT: "10000"
+      PISTON_COMPILE_TIMEOUT: "10000"
+    volumes:
+      - piston_data:/piston
+    tmpfs:
+      - /tmp:exec,size=256M
+    privileged: true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"   # max 1 logical CPU across all concurrent jobs
+          memory: 512M  # hard ceiling for the whole container
+
   server:
     build:
       context: ./server
@@ -24,9 +43,12 @@ services:
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/codeflow}
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      PISTON_URL: ${PISTON_URL:-http://piston:2000}
     depends_on:
       mongo:
         condition: service_healthy
+      piston:
+        condition: service_started
     ports:
       - "3000:3000"
 
@@ -46,3 +68,4 @@ services:
 
 volumes:
   mongo_data:
+  piston_data:

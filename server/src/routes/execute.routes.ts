@@ -2,7 +2,8 @@ import { Router, type Request, type Response } from "express"
 import { performance } from "perf_hooks"
 import type { PistonExecuteRequest } from "../types/piston"
 import { executeOnPiston, getPistonRuntimes, resolveRuntime, toClientError } from "../services/piston"
-import { rateLimitPerIp } from "../middleware/rateLimit"
+import { rateLimitPerIp, rateLimitPerUser } from "../middleware/rateLimit"
+import { requireJwtAuth, optionalJwtAuth, type AuthedRequest } from "../auth/middleware"
 import { logAction } from "../services/auditService"
 import { AuditAction } from "../types/audit"
 
@@ -10,10 +11,20 @@ const router = Router()
 
 const MAX_CODE_CHARS = 50_000
 const MAX_INPUT_CHARS = 20_000
+const MAX_OUTPUT_CHARS = 100_000
+
+// Sandbox time limits (sent to Piston so the nsjail sandbox enforces them)
+const COMPILE_TIMEOUT_MS = 10_000 // 10 s — covers languages that compile before running
+const RUN_TIMEOUT_MS = 10_000    // 10 s — wall-clock limit for the user program
+// HTTP timeout must be longer than both limits combined so Piston can respond
+const HTTP_TIMEOUT_MS = COMPILE_TIMEOUT_MS + RUN_TIMEOUT_MS + 3_000
+
+// Sandbox memory limits passed to Piston (nsjail enforces these per-job)
+const MEMORY_LIMIT_BYTES = 128 * 1024 * 1024 // 128 MB per execution
 
 const normalizeString = (value: unknown): string => (typeof value === "string" ? value : "")
 
-// Basic per-IP rate limit for execution endpoints
+// Outer defense: per-IP limit (covers unauthenticated probing too)
 router.use(rateLimitPerIp({ windowMs: 60_000, max: 30 }))
 
 router.get("/runtimes", async (_req: Request, res: Response) => {
@@ -26,7 +37,9 @@ router.get("/runtimes", async (_req: Request, res: Response) => {
 	}
 })
 
-router.post("/execute", async (req: Request, res: Response) => {
+// Authenticated users: per-user limit (10/min) on top of the IP limit
+// Anonymous users (e.g. share page): IP limit only — rateLimitPerUser skips when req.auth is absent
+router.post("/execute", optionalJwtAuth, rateLimitPerUser({ windowMs: 60_000, max: 10 }), async (req: AuthedRequest, res: Response) => {
 	try {
 		const body = (req.body ?? {}) as any
 
@@ -65,32 +78,43 @@ router.post("/execute", async (req: Request, res: Response) => {
 			version: version || runtime.version,
 			files: [{ name: fileName, content: code }],
 			stdin: input,
+			compile_timeout: COMPILE_TIMEOUT_MS,
+			run_timeout: RUN_TIMEOUT_MS,
+			compile_memory_limit: MEMORY_LIMIT_BYTES,
+			run_memory_limit: MEMORY_LIMIT_BYTES,
 		}
 
 		const start = performance.now()
-		const pistonRes = await executeOnPiston(payload, { timeoutMs: 12000 })
+		const pistonRes = await executeOnPiston(payload, { timeoutMs: HTTP_TIMEOUT_MS })
 		const executionTime = Math.round(performance.now() - start)
 
+		const truncate = (s: string) =>
+			s.length > MAX_OUTPUT_CHARS ? s.slice(0, MAX_OUTPUT_CHARS) + "\n[output truncated]" : s
+
+		const stdout = truncate(pistonRes.run.stdout)
+		const stderr = truncate(pistonRes.run.stderr)
+
 		const response = {
-			stdout: pistonRes.run.stdout,
-			stderr: pistonRes.run.stderr,
+			stdout,
+			stderr,
 			exitCode: pistonRes.run.code,
 			executionTime,
 
 			// Back-compat: keep Piston-like shape so existing frontend logic keeps working.
-			run: pistonRes.run,
+			run: { ...pistonRes.run, stdout, stderr },
 			compile: pistonRes.compile,
 			language: pistonRes.language,
 			version: pistonRes.version,
 		}
 
-		// Log execution if context available
 		// Log execution if context available and execution was successful
-		if (body.roomId && body.userId && pistonRes.run.code === 0) {
+		const verifiedUserId = req.auth?.sub
+		const verifiedRole = req.auth?.role ?? "USER"
+		if (body.roomId && verifiedUserId && pistonRes.run.code === 0) {
 			logAction({
 				roomId: body.roomId,
-				actorId: body.userId,
-				actorRole: "USER", // approximate, we don't verify role here
+				actorId: verifiedUserId,
+				actorRole: verifiedRole,
 				action: AuditAction.CODE_EXECUTED,
 				targetType: "EXECUTION",
 				targetName: fileName,

@@ -265,6 +265,71 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         [setUsers, currentUser?.userId],
     )
 
+    const handleTypingStart = useCallback(
+        ({ user }: { user: RemoteUser }) => {
+            setUsers((prev) =>
+                prev.map((u) =>
+                    u.username === user.username
+                        ? {
+                              ...u,
+                              typing: true,
+                              cursorPosition: user.cursorPosition,
+                              selectionStart: user.selectionStart,
+                              selectionEnd: user.selectionEnd,
+                              currentFile: user.currentFile,
+                          }
+                        : u,
+                ),
+            )
+        },
+        [setUsers],
+    )
+
+    const handleTypingPause = useCallback(
+        ({ user }: { user: RemoteUser }) => {
+            setUsers((prev) =>
+                prev.map((u) =>
+                    u.username === user.username
+                        ? { ...u, typing: false }
+                        : u,
+                ),
+            )
+        },
+        [setUsers],
+    )
+
+    const handleCursorMove = useCallback(
+        ({ user }: { user: RemoteUser }) => {
+            setUsers((prev) =>
+                prev.map((u) =>
+                    u.username === user.username
+                        ? {
+                              ...u,
+                              cursorPosition: user.cursorPosition,
+                              selectionStart: user.selectionStart,
+                              selectionEnd: user.selectionEnd,
+                              currentFile: user.currentFile,
+                          }
+                        : u,
+                ),
+            )
+        },
+        [setUsers],
+    )
+
+    const handleActiveFileChanged = useCallback(
+        ({ user }: { user: RemoteUser }) => {
+            setUsers((prev) =>
+                prev.map((u) =>
+                    u.username === user.username
+                        ? { ...u, currentFile: user.currentFile }
+                        : u,
+                ),
+            )
+        },
+        [setUsers],
+    )
+
         const handleRequestDrawing = useCallback(
             ({ socketId }: { socketId: SocketId }) => {
                 socket.emit(SocketEvent.SYNC_DRAWING, { socketId, drawingData })
@@ -290,21 +355,29 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         socket.on(SocketEvent.ROOM_UPDATED, handleRoomUpdated)
         socket.on(SocketEvent.USER_REMOVED, handleUserRemoved)
 		socket.on(SocketEvent.ROOM_DELETED, handleRoomDeleted)
+        socket.on(SocketEvent.TYPING_START, handleTypingStart)
+        socket.on(SocketEvent.TYPING_PAUSE, handleTypingPause)
+        socket.on(SocketEvent.CURSOR_MOVE, handleCursorMove)
+        socket.on(SocketEvent.ACTIVE_FILE_CHANGED, handleActiveFileChanged)
         socket.on(SocketEvent.REQUEST_DRAWING, handleRequestDrawing)
         socket.on(SocketEvent.SYNC_DRAWING, handleDrawingSync)
 
         return () => {
-            socket.off("connect_error")
-            socket.off("connect_failed")
-            socket.off(SocketEvent.USERNAME_EXISTS)
-            socket.off(SocketEvent.JOIN_ACCEPTED)
-            socket.off(SocketEvent.USER_JOINED)
-            socket.off(SocketEvent.USER_DISCONNECTED)
-            socket.off(SocketEvent.ROOM_UPDATED)
-            socket.off(SocketEvent.USER_REMOVED)
-			socket.off(SocketEvent.ROOM_DELETED)
-            socket.off(SocketEvent.REQUEST_DRAWING)
-            socket.off(SocketEvent.SYNC_DRAWING)
+            socket.off("connect_error", handleError)
+            socket.off("connect_failed", handleError)
+            socket.off(SocketEvent.USERNAME_EXISTS, handleUsernameExist)
+            socket.off(SocketEvent.JOIN_ACCEPTED, handleJoiningAccept)
+            socket.off(SocketEvent.USER_JOINED, handleUserJoined)
+            socket.off(SocketEvent.USER_DISCONNECTED, handleUserLeft)
+            socket.off(SocketEvent.ROOM_UPDATED, handleRoomUpdated)
+            socket.off(SocketEvent.USER_REMOVED, handleUserRemoved)
+			socket.off(SocketEvent.ROOM_DELETED, handleRoomDeleted)
+            socket.off(SocketEvent.TYPING_START, handleTypingStart)
+            socket.off(SocketEvent.TYPING_PAUSE, handleTypingPause)
+            socket.off(SocketEvent.CURSOR_MOVE, handleCursorMove)
+            socket.off(SocketEvent.ACTIVE_FILE_CHANGED, handleActiveFileChanged)
+            socket.off(SocketEvent.REQUEST_DRAWING, handleRequestDrawing)
+            socket.off(SocketEvent.SYNC_DRAWING, handleDrawingSync)
         }
     }, [
         handleDrawingSync,
@@ -314,6 +387,10 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         handleRoomDeleted,
         handleRoomUpdated,
         handleUserRemoved,
+        handleTypingStart,
+        handleTypingPause,
+        handleCursorMove,
+        handleActiveFileChanged,
         handleRequestDrawing,
         handleUserLeft,
         handleUsernameExist,

@@ -1,7 +1,9 @@
 import axios, { AxiosError } from "axios"
 import type { PistonExecuteRequest, PistonExecuteResponse, PistonRuntime } from "../types/piston"
 
-const PISTON_BASE_URL = "https://emkc.org/api/v2/piston"
+const PISTON_BASE_URL = process.env.PISTON_URL
+	? `${process.env.PISTON_URL}/api/v2`
+	: "https://emkc.org/api/v2/piston"
 
 const piston = axios.create({
 	baseURL: PISTON_BASE_URL,
