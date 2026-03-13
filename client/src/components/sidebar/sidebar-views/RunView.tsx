@@ -6,6 +6,18 @@ import toast from "react-hot-toast"
 import { LuCopy } from "react-icons/lu"
 import { PiCaretDownBold } from "react-icons/pi"
 
+const prettyLanguageName = (language: string) => {
+    const lower = language.toLowerCase()
+    if (lower === "cpp") return "C++"
+    if (lower === "csharp") return "C#"
+    if (lower === "fsharp") return "F#"
+    if (lower === "javascript") return "JavaScript"
+    if (lower === "typescript") return "TypeScript"
+    if (lower === "objective-c") return "Objective-C"
+    if (lower === "text") return "Plain Text"
+    return language.charAt(0).toUpperCase() + language.slice(1)
+}
+
 function RunView({ embedded = false }: { embedded?: boolean }) {
     const { viewHeight } = useResponsive()
     const {
@@ -30,6 +42,16 @@ function RunView({ embedded = false }: { embedded?: boolean }) {
         toast.success("Output copied to clipboard")
     }
 
+    const toLabel = (language: string, version?: string) => {
+        const label = prettyLanguageName(language)
+        if (!version || version.toLowerCase() === "judge0") return label
+        return `${label} (${version})`
+    }
+
+    const sortedLanguages = [...supportedLanguages].sort((a, b) =>
+        a.language.localeCompare(b.language),
+    )
+
     return (
         <div
             className="flex min-h-0 flex-col items-center gap-2 p-4"
@@ -43,18 +65,13 @@ function RunView({ embedded = false }: { embedded?: boolean }) {
                         value={JSON.stringify(selectedLanguage)}
                         onChange={handleLanguageChange}
                     >
-                        {supportedLanguages
-                            .sort((a, b) => (a.language > b.language ? 1 : -1))
-                            .map((lang, i) => {
+                        {sortedLanguages.map((lang, i) => {
                                 return (
                                     <option
                                         key={i}
                                         value={JSON.stringify(lang)}
                                     >
-                                        {lang.language +
-                                            (lang.version
-                                                ? ` (${lang.version})`
-                                                : "")}
+                                        {toLabel(lang.language, lang.version)}
                                     </option>
                                 )
                             })}

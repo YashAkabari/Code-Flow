@@ -78,7 +78,16 @@ CORS_ORIGIN=<frontend-url>
 MONGODB_URI=<mongodb-connection-string>
 JWT_SECRET=<jwt-secret>
 JWT_EXPIRES_IN=7d
+JUDGE0_URL=<judge0-base-url>
+JUDGE0_AUTH_TOKEN=<optional-token>
+JUDGE0_AUTH_USER=<optional-user>
+JUDGE0_RAPIDAPI_KEY=<optional-rapidapi-key>
+JUDGE0_RAPIDAPI_HOST=<optional-rapidapi-host>
 ```
+
+Notes:
+- For a fully free setup without VPS, you can use Judge0 CE public endpoint: `JUDGE0_URL=https://ce.judge0.com`.
+- If your Judge0 provider requires auth, set the matching auth variables above.
 
 ### 🖥 Client (`client/.env`)
 

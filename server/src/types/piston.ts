@@ -1,4 +1,5 @@
 export type PistonRuntime = {
+	id?: number
 	language: string
 	version: string
 	aliases: string[]
