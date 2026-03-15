@@ -21,6 +21,7 @@ import { setRoomDrawingMode } from "../services/roomDrawingPolicyCache"
 import { logAction } from "../services/auditService"
 import { AuditAction } from "../types/audit"
 import { activeCallsByRoom, buildCallPresencePayload } from "../services/callState"
+import AuditLog from "../models/AuditLog"	
 
 const router = Router()
 
@@ -597,26 +598,14 @@ router.get("/rooms/:roomId/audit-logs", requireJwtAuth, async (req: AuthedReques
 	}
 
 	try {
-		// Import AuditLog model dynamically or ensure it's imported at top. 
-		// Since we didn't add import to top of this file yet, we should add it? 
-		// Actually I added logAction import which is a service. I should import the Model to find.
-		// Wait, I can't easily add import to top in this single replacement if I don't target top.
-		// I will Assume `AuditLog` model needs to be imported.
-		// I'll check imports in room.routes.ts. I don't think AuditLog is imported.
-		// I will use mongoose.model("AuditLog") to avoid import issues or add import in same call?
-		// "Do NOT make multiple parallel calls to this tool ... for the same file."
-		// I already modified room.routes.ts in previous step.
-		// I can use `mongoose.model("AuditLog")`
-
-		const AuditLogModel = mongoose.model("AuditLog")
-		const logs = await AuditLogModel.find({ roomId })
+		const logs = await AuditLog.find({ roomId })
 			.populate("actorId", "username")
 			.sort({ createdAt: -1 })
 			.skip(skip)
 			.limit(limit)
 			.lean()
 
-		const total = await AuditLogModel.countDocuments({ roomId })
+		const total = await AuditLog.countDocuments({ roomId })
 
 		const formattedLogs = logs.map((log: any) => {
 			const targetName =
@@ -636,6 +625,48 @@ router.get("/rooms/:roomId/audit-logs", requireJwtAuth, async (req: AuthedReques
 		return res.json({ logs: formattedLogs, total, limit, skip })
 	} catch (err) {
 		console.error("Failed to fetch audit logs", err)
+		return res.status(500).json({ error: "internal_error" })
+	}
+})
+
+router.get("/rooms/:roomId/audit-logs-export", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
+	const { roomId } = req.params
+
+	if (!req.auth) return res.status(401).json({ error: "unauthorized" })
+	if (req.auth.roomId !== roomId) return res.status(403).json({ error: "wrong_room" })
+
+	const actorRole = await getUserRoomRole(roomId, req.auth.sub)
+	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
+
+	// Only OWNER can export audit logs as PDF.
+	if (actorRole !== RoomRole.OWNER) {
+		return res.status(403).json({ error: "forbidden" })
+	}
+
+	try {
+		const logs = await AuditLog.find({ roomId })
+			.populate("actorId", "username")
+			.sort({ createdAt: -1 })
+			.lean()
+
+		const formattedLogs = logs.map((log: any) => {
+			const targetName =
+				log.targetName ??
+				log.metadata?.fileName ??
+				log.metadata?.directoryName ??
+				log.metadata?.username
+
+			return {
+				...log,
+				actorName: log.actorId?.username || "Unknown",
+				targetName,
+				actorId: log.actorId?._id || log.actorId,
+			}
+		})
+
+		return res.json({ logs: formattedLogs })
+	} catch (err) {
+		console.error("Failed to export audit logs", err)
 		return res.status(500).json({ error: "internal_error" })
 	}
 })

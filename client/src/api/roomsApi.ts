@@ -1,4 +1,4 @@
-import { AuditLogResponse } from "../types/audit"
+import { AuditLog, AuditLogResponse } from "../types/audit"
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:3000"
 
@@ -226,4 +226,16 @@ export const getAuditLogs = async (
 	)
 	if (!res.ok) throw new Error(await readError(res))
 	return (await res.json()) as AuditLogResponse
+}
+
+export const exportAuditLogs = async (roomId: string, token: string): Promise<AuditLog[]> => {
+	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/audit-logs-export`, {
+		method: "GET",
+		headers: {
+			...authHeaders(token),
+		},
+	})
+	if (!res.ok) throw new Error(await readError(res))
+	const data = (await res.json()) as { logs: AuditLog[] }
+	return data.logs
 }
