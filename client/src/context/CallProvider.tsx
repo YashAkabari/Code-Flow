@@ -33,6 +33,9 @@ type IceEventPayload = {
 
 type CallEndedPayload = {
   by?: string
+  endedBy?: string
+  endedByRole?: string
+  reason?: string
 }
 
 type CallForceMutePayload = {
@@ -664,7 +667,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
       toast.dismiss(joinToastIdRef.current)
     }
 
-    const onCallEnded = (_payload: CallEndedPayload) => {
+    const onCallEnded = (payload: CallEndedPayload) => {
+      if (payload?.endedBy && payload?.endedByRole) {
+        const roleDisplay = payload.endedByRole === "OWNER" ? "Owner" : "Admin"
+        toast.error(`${roleDisplay} ${payload.endedBy} ended the call`)
+      }
       leaveCall()
       setCallActive(false)
       setCallStartedAt(null)

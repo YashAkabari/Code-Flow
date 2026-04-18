@@ -13,9 +13,21 @@ const connectDB = async (): Promise<void> => {
     })
 
     console.log("✅ MongoDB connected")
+
+    mongoose.connection.on("error", (err) => {
+      console.error("❌ MongoDB runtime error", err)
+    })
+
+    mongoose.connection.on("disconnected", () => {
+      console.warn("⚠️ MongoDB disconnected")
+    })
+
+    mongoose.connection.on("reconnected", () => {
+      console.log("✅ MongoDB reconnected")
+    })
   } catch (err) {
     console.error("❌ MongoDB connection failed", err)
-    process.exit(1)
+    console.warn("Continuing without DB persistence until MongoDB is reachable")
   }
 }
 

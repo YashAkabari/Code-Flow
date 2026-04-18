@@ -30,6 +30,14 @@ import { activeCallsByRoom, type ActiveCallState, buildCallPresencePayload } fro
 
 dotenv.config()
 
+process.on("unhandledRejection", (reason) => {
+	console.error("Unhandled promise rejection", reason)
+})
+
+process.on("uncaughtException", (err) => {
+	console.error("Uncaught exception", err)
+})
+
 // activeCallsByRoom is defined in ./services/callState so routes can coordinate.
 
 // connect to MongoDB (if configured)
@@ -128,6 +136,24 @@ io.on("connection", (socket) => {
 	socket.on(SocketEvent.JOIN_REQUEST, ({ roomId, username, token }) => {
 		; (async () => {
 			try {
+				if (typeof roomId !== "string") {
+					io.to(socket.id).emit("error", {
+						message: "invalid_room_id",
+						details: "Room ID must be a string",
+					})
+					return
+				}
+
+				roomId = roomId.trim()
+				const isValidRoomId = /^[a-zA-Z0-9_-]{5,64}$/.test(roomId)
+				if (!isValidRoomId) {
+					io.to(socket.id).emit("error", {
+						message: "invalid_room_id",
+						details: "Room ID must be 5-64 characters and only use letters, numbers, underscores, or hyphens",
+					})
+					return
+				}
+
 				// token-based rejoin (refresh-safe)
 				let dbUserId: string | null = null
 				let resolvedUsername: string | null = null
@@ -762,7 +788,12 @@ io.on("connection", (socket) => {
 				},
 			})
 
-			io.to(roomId).emit("call:ended", { by: socket.id })
+			io.to(roomId).emit("call:ended", { 
+				by: socket.id, 
+				endedBy: user.username, 
+				endedByRole: role,
+				reason: role === RoomRole.OWNER ? "owner_ended" : "admin_ended"
+			})
 		})()
 		})
 

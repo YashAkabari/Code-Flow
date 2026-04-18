@@ -29,14 +29,18 @@ const FormComponent = () => {
     }
 
     const validateForm = () => {
+        const roomId = currentUser.roomId.trim()
         if (currentUser.username.trim().length === 0) {
             toast.error("Enter your username")
             return false
-        } else if (currentUser.roomId.trim().length === 0) {
+        } else if (roomId.length === 0) {
             toast.error("Enter a room id")
             return false
-        } else if (currentUser.roomId.trim().length < 5) {
+        } else if (roomId.length < 5) {
             toast.error("ROOM Id must be at least 5 characters long")
+            return false
+        } else if (!/^[a-zA-Z0-9_-]{5,64}$/.test(roomId)) {
+            toast.error("Room ID can only contain letters, numbers, underscores, or hyphens")
             return false
         } else if (currentUser.username.trim().length < 3) {
             toast.error("Username must be at least 3 characters long")
