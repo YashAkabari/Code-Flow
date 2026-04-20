@@ -1,4 +1,7 @@
-# 🚀 Code Flow
+ # 🚀 Code Flow
+
+<img width="1633" height="791" alt="image" src="https://github.com/user-attachments/assets/1314202c-ce2d-45c7-ba5b-e696bc4c09df" />
+
 
 **Code Flow** is a real-time collaborative coding workspace that lets teams edit together, chat, draw, execute programs, and share code snippets inside secure rooms.
 
