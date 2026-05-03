@@ -20,7 +20,13 @@ import { setRoomFileMode } from "../services/roomFilePolicyCache"
 import { setRoomDrawingMode } from "../services/roomDrawingPolicyCache"
 import { logAction } from "../services/auditService"
 import { AuditAction } from "../types/audit"
-import { activeCallsByRoom, buildCallPresencePayload } from "../services/callState"
+import {
+	buildCallPresencePayload,
+	clearPendingDisconnectUntil,
+	deleteActiveCallState,
+	getActiveCallState,
+	setActiveCallState,
+} from "../services/callState"
 import AuditLog from "../models/AuditLog"	
 
 const router = Router()
@@ -34,9 +40,25 @@ const getIo = (req: AuthedRequest): SocketIoServer => {
 const emitRoomUpdated = async (io: SocketIoServer, roomId: string) => {
 	const room = await buildRoomState(roomId)
 	// Keep in-memory connected user roles in sync for server-side enforcement.
-	userModel.setRoomRoles(roomId, new Map(room.members.map((m) => [m.id, m.role])))
+	await userModel.setRoomRoles(roomId, new Map(room.members.map((m) => [m.id, m.role])))
 	io.to(roomId).emit(SocketEvent.ROOM_UPDATED, room)
 	return room
+}
+
+const emitUserRoleChanged = (
+	io: SocketIoServer,
+	roomId: string,
+	payload: {
+		userId: string
+		username: string
+		oldRole: RoomRole
+		newRole: RoomRole
+		actorId: string
+		actorName: string
+		actorRole: RoomRole
+	},
+) => {
+	io.to(roomId).emit(SocketEvent.USER_ROLE_CHANGED, { roomId, ...payload })
 }
 
 router.patch("/rooms/:roomId/chat-mode", requireJwtAuth, async (req: AuthedRequest, res: Response) => {
@@ -148,7 +170,7 @@ router.get("/rooms/:roomId/members", requireJwtAuth, async (req: AuthedRequest, 
 	if (!actorRole) return res.status(403).json({ error: "not_a_member" })
 
 	const members = await RoomMember.find({ roomId }).populate("userId").lean()
-	const online = new Set(userModel.getUsersInRoom(roomId).map((u) => u.userId))
+	const online = new Set((await userModel.getUsersInRoom(roomId)).map((u) => u.userId))
 
 	return res.json(
 		members.map((m) => {
@@ -199,6 +221,7 @@ router.post(
 		await targetMember.save()
 
 		const targetUser = targetMember.userId as unknown as { username: string }
+		const io = getIo(req)
 
 		logAction({
 			roomId,
@@ -211,7 +234,15 @@ router.post(
 			metadata: { oldRole, newRole: RoomRole.ADMIN, targetUserName: targetUser.username },
 		})
 
-		const io = getIo(req)
+		emitUserRoleChanged(io, roomId, {
+			userId: targetUserId,
+			username: targetUser.username,
+			oldRole: oldRole as RoomRole,
+			newRole: RoomRole.ADMIN,
+			actorId: req.auth.sub,
+			actorName: req.auth.username,
+			actorRole,
+		})
 		const room = await emitRoomUpdated(io, roomId)
 		return res.json(room)
 	},
@@ -240,6 +271,7 @@ router.post(
 		await targetMember.save()
 
 		const targetUser = targetMember.userId as unknown as { username: string }
+		const io = getIo(req)
 
 		logAction({
 			roomId,
@@ -252,15 +284,24 @@ router.post(
 			metadata: { oldRole, newRole: RoomRole.USER, targetUserName: targetUser.username },
 		})
 
-		const io = getIo(req)
+		emitUserRoleChanged(io, roomId, {
+			userId: targetUserId,
+			username: targetUser.username,
+			oldRole: oldRole as RoomRole,
+			newRole: RoomRole.USER,
+			actorId: req.auth.sub,
+			actorName: req.auth.username,
+			actorRole,
+		})
 		const room = await emitRoomUpdated(io, roomId)
 
 		// If the demoted admin was the call host, host falls back to the room OWNER.
 		if (oldRole === RoomRole.ADMIN) {
-			const callState = activeCallsByRoom.get(roomId)
+			const callState = await getActiveCallState(roomId)
 			if (callState && callState.ownerUserId === targetUserId && room.ownerId) {
 				callState.ownerUserId = room.ownerId
 				callState.ownerSocketId = callState.participantsByUserId.get(room.ownerId) || ""
+				await setActiveCallState(roomId, callState)
 				io.to(roomId).emit("call:presence", buildCallPresencePayload(callState))
 			}
 		}
@@ -304,7 +345,7 @@ router.delete(
 		const io = getIo(req)
 		io.to(roomId).emit(SocketEvent.USER_REMOVED, { roomId, userId: targetUserId })
 
-		const socketId = userModel.getSocketIdByUserId(roomId, targetUserId)
+		const socketId = await userModel.getSocketIdByUserId(roomId, targetUserId)
 		if (socketId) {
 			io.to(socketId).emit(SocketEvent.USER_REMOVED, { roomId, userId: targetUserId })
 			const sock = io.sockets.sockets.get(socketId)
@@ -312,20 +353,17 @@ router.delete(
 		}
 
 		// If the removed user is in an active call, remove them immediately and transfer host if needed.
-		const callState = activeCallsByRoom.get(roomId)
+		const callState = await getActiveCallState(roomId)
 		if (callState) {
 			const leavingSocketId = callState.participantsByUserId.get(targetUserId)
-			const pending = callState.pendingDisconnectByUserId.get(targetUserId)
-			if (pending) {
-				clearTimeout(pending)
-				callState.pendingDisconnectByUserId.delete(targetUserId)
-			}
+			await clearPendingDisconnectUntil(roomId, targetUserId)
 
 			callState.participantsByUserId.delete(targetUserId)
 			callState.selfMutedByUserId.delete(targetUserId)
+			callState.pendingDisconnectUntilByUserId.delete(targetUserId)
 
 			if (callState.participantsByUserId.size === 0) {
-				activeCallsByRoom.delete(roomId)
+				await deleteActiveCallState(roomId)
 				io.to(roomId).emit("call:ended", { by: leavingSocketId || "" })
 			} else {
 				// If they were the call host, host falls back to the room OWNER.
@@ -338,6 +376,7 @@ router.delete(
 				if (leavingSocketId) {
 					io.to(roomId).emit("call:peer-left", { peerId: leavingSocketId })
 				}
+				await setActiveCallState(roomId, callState)
 				io.to(roomId).emit("call:presence", buildCallPresencePayload(callState))
 			}
 		}
@@ -367,6 +406,8 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 	if (!targetMember) return res.status(404).json({ error: "target_not_found" })
 	if ((targetMember.role as RoomRole) !== RoomRole.ADMIN) return res.status(400).json({ error: "target_must_be_admin" })
 	if (!canTransferOwnership(actorRole, targetMember.role as RoomRole)) return res.status(403).json({ error: "forbidden" })
+	const previousOwnerUserId = currentOwner.userId.toString()
+	const previousOwnerDoc = await User.findById(currentOwner.userId).lean()
 
 	currentOwner.role = RoomRole.ADMIN
 	targetMember.role = RoomRole.OWNER
@@ -375,6 +416,7 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 	await targetMember.save()
 
 	const targetUser = targetMember.userId as unknown as { username: string }
+	const io = getIo(req)
 
 	logAction({
 		roomId,
@@ -387,7 +429,24 @@ router.patch("/rooms/:roomId/transfer-ownership", requireJwtAuth, async (req: Au
 		metadata: { oldRole: RoomRole.ADMIN, newRole: RoomRole.OWNER, targetUserName: targetUser.username, oldOwnerId: currentOwner.userId },
 	})
 
-	const io = getIo(req)
+	emitUserRoleChanged(io, roomId, {
+		userId: previousOwnerUserId,
+		username: previousOwnerDoc?.username || "user",
+		oldRole: RoomRole.OWNER,
+		newRole: RoomRole.ADMIN,
+		actorId: req.auth.sub,
+		actorName: req.auth.username,
+		actorRole,
+	})
+	emitUserRoleChanged(io, roomId, {
+		userId: targetUserId,
+		username: targetUser.username,
+		oldRole: RoomRole.ADMIN,
+		newRole: RoomRole.OWNER,
+		actorId: req.auth.sub,
+		actorName: req.auth.username,
+		actorRole,
+	})
 	const room = await emitRoomUpdated(io, roomId)
 	return res.json(room)
 })

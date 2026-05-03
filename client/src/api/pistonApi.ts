@@ -1,9 +1,8 @@
 import axios, { AxiosInstance } from "axios"
-
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:3000"
+import { apiUrl } from "@/config/backend"
 
 const instance: AxiosInstance = axios.create({
-    baseURL: `${BACKEND_URL}/api`,
+    baseURL: apiUrl("/api"),
     headers: {
         "Content-Type": "application/json",
     },

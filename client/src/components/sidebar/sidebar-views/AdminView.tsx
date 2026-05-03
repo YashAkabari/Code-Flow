@@ -119,7 +119,6 @@ function AdminView() {
 		if (!roomId || !token) return
 		try {
 			await promoteMember(roomId, targetUserId, token)
-			toast.success("User promoted")
 		} catch (err) {
 			toast.error((err as Error)?.message || "Promote failed")
 		}
@@ -129,7 +128,6 @@ function AdminView() {
 		if (!roomId || !token) return
 		try {
 			await demoteMember(roomId, targetUserId, token)
-			toast.success("User demoted")
 		} catch (err) {
 			toast.error((err as Error)?.message || "Demote failed")
 		}

@@ -9,6 +9,7 @@ import {
     useState,
 } from "react"
 import { useSocket } from "./SocketContext"
+import { apiUrl } from "@/config/backend"
 
 const ChatContext = createContext<ChatContextType | null>(null)
 
@@ -102,9 +103,11 @@ function ChatContextProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         const rid = currentUser?.roomId
         if (!rid) return
-        const url = (import.meta.env.VITE_BACKEND_URL || "http://localhost:3000") + `/api/chats/${rid}`
-        fetch(url)
-            .then((r) => r.json())
+        fetch(apiUrl(`/api/chats/${encodeURIComponent(rid)}`))
+            .then((r) => {
+                if (!r.ok) throw new Error(`Failed to fetch persisted messages: ${r.status}`)
+                return r.json()
+            })
             .then((data: any[]) => {
                 const mapped: ChatMessage[] = data.map((m: any) => ({
                     id: m._id?.toString() ?? m.id?.toString() ?? Math.random().toString(36).slice(2),

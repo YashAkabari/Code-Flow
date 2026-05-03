@@ -1,6 +1,5 @@
 import { AuditLog, AuditLogResponse } from "../types/audit"
-
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:3000"
+import { apiUrl } from "@/config/backend"
 
 export type RoomRole = "OWNER" | "ADMIN" | "USER"
 
@@ -39,7 +38,7 @@ export type RoomState = {
 }
 
 export const updateChatMode = async (roomId: string, chatMode: ChatMode, token: string): Promise<RoomState> => {
-	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/chat-mode`, {
+	const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/chat-mode`), {
 		method: "PATCH",
 		headers: {
 			"Content-Type": "application/json",
@@ -52,7 +51,7 @@ export const updateChatMode = async (roomId: string, chatMode: ChatMode, token: 
 }
 
 export const updateFileMode = async (roomId: string, fileMode: FileMode, token: string): Promise<RoomState> => {
-	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/file-mode`, {
+	const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/file-mode`), {
 		method: "PATCH",
 		headers: {
 			"Content-Type": "application/json",
@@ -65,7 +64,7 @@ export const updateFileMode = async (roomId: string, fileMode: FileMode, token: 
 }
 
 export const updateDrawingMode = async (roomId: string, drawingMode: DrawingMode, token: string): Promise<RoomState> => {
-	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/drawing-mode`, {
+	const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/drawing-mode`), {
 		method: "PATCH",
 		headers: {
 			"Content-Type": "application/json",
@@ -84,7 +83,7 @@ export const updateMemberPermissions = async (
 	token: string,
 ): Promise<RoomState> => {
 	const res = await fetch(
-		`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}/permissions`,
+		apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}/permissions`),
 		{
 			method: "PATCH",
 			headers: {
@@ -117,7 +116,7 @@ const authHeaders = (token: string) => ({
 })
 
 export const listRoomMembers = async (roomId: string, token: string): Promise<RoomMemberDto[]> => {
-	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/members`, {
+	const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/members`), {
 		method: "GET",
 		headers: {
 			...authHeaders(token),
@@ -132,7 +131,7 @@ export const listRoomMembers = async (roomId: string, token: string): Promise<Ro
 }
 
 export const getRoomState = async (roomId: string, token: string): Promise<RoomState> => {
-	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/state`, {
+	const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/state`), {
 		method: "GET",
 		headers: {
 			...authHeaders(token),
@@ -144,7 +143,7 @@ export const getRoomState = async (roomId: string, token: string): Promise<RoomS
 
 export const promoteMember = async (roomId: string, targetUserId: string, token: string): Promise<RoomState> => {
 	const res = await fetch(
-		`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(targetUserId)}/promote`,
+		apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(targetUserId)}/promote`),
 		{
 			method: "POST",
 			headers: {
@@ -158,7 +157,7 @@ export const promoteMember = async (roomId: string, targetUserId: string, token:
 
 export const demoteMember = async (roomId: string, targetUserId: string, token: string): Promise<RoomState> => {
 	const res = await fetch(
-		`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(targetUserId)}/demote`,
+		apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(targetUserId)}/demote`),
 		{
 			method: "POST",
 			headers: {
@@ -172,7 +171,7 @@ export const demoteMember = async (roomId: string, targetUserId: string, token: 
 
 export const removeMember = async (roomId: string, targetUserId: string, token: string): Promise<RoomState> => {
 	const res = await fetch(
-		`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(targetUserId)}`,
+		apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(targetUserId)}`),
 		{
 			method: "DELETE",
 			headers: {
@@ -185,7 +184,7 @@ export const removeMember = async (roomId: string, targetUserId: string, token: 
 }
 
 export const transferOwnership = async (roomId: string, targetUserId: string, token: string): Promise<RoomState> => {
-	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/transfer-ownership`, {
+	const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/transfer-ownership`), {
 		method: "PATCH",
 		headers: {
 			"Content-Type": "application/json",
@@ -198,7 +197,7 @@ export const transferOwnership = async (roomId: string, targetUserId: string, to
 }
 
 export const deleteRoom = async (roomId: string, token: string): Promise<{ ok: true; roomId: string }> => {
-	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}`, {
+	const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(roomId)}`), {
 		method: "DELETE",
 		headers: {
 			...authHeaders(token),
@@ -216,7 +215,7 @@ export const getAuditLogs = async (
 ): Promise<AuditLogResponse> => {
 	const skip = (page - 1) * limit
 	const res = await fetch(
-		`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/audit-logs?limit=${limit}&skip=${skip}`,
+		apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/audit-logs?limit=${limit}&skip=${skip}`),
 		{
 			method: "GET",
 			headers: {
@@ -229,7 +228,7 @@ export const getAuditLogs = async (
 }
 
 export const exportAuditLogs = async (roomId: string, token: string): Promise<AuditLog[]> => {
-	const res = await fetch(`${BACKEND_URL}/api/rooms/${encodeURIComponent(roomId)}/audit-logs-export`, {
+	const res = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(roomId)}/audit-logs-export`), {
 		method: "GET",
 		headers: {
 			...authHeaders(token),

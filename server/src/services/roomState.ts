@@ -41,7 +41,7 @@ export const buildRoomState = async (roomId: string): Promise<RoomState> => {
 
 	const members = await RoomMember.find({ roomId }).populate("userId").lean()
 
-	const online = new Set(userModel.getUsersInRoom(roomId).map((u) => u.userId))
+	const online = new Set((await userModel.getUsersInRoom(roomId)).map((u) => u.userId))
 
 	const memberStates: RoomMemberState[] = members.map((m) => {
 		const u = toUserDto(m.userId)

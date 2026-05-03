@@ -1,4 +1,4 @@
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:3000"
+import { apiUrl } from "@/config/backend"
 
 export type CreateShareRequest = {
 	code: string
@@ -33,7 +33,7 @@ const readError = async (res: Response): Promise<string> => {
 }
 
 export const createShare = async (payload: CreateShareRequest): Promise<CreateShareResponse> => {
-	const res = await fetch(`${BACKEND_URL}/api/share`, {
+	const res = await fetch(apiUrl("/api/share"), {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(payload),
@@ -44,7 +44,7 @@ export const createShare = async (payload: CreateShareRequest): Promise<CreateSh
 }
 
 export const getShare = async (shareId: string): Promise<ShareFileDto> => {
-	const res = await fetch(`${BACKEND_URL}/api/share/${encodeURIComponent(shareId)}`, {
+	const res = await fetch(apiUrl(`/api/share/${encodeURIComponent(shareId)}`), {
 		method: "GET",
 	})
 	if (!res.ok) throw new Error(await readError(res))

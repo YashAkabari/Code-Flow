@@ -6,88 +6,108 @@ import { useAppContext } from "@/context/AppContext"
 import { useSocket } from "@/context/SocketContext"
 import useFullScreen from "@/hooks/useFullScreen"
 import useUserActivity from "@/hooks/useUserActivity"
-import { SocketEvent } from "@/types/socket"
 import { USER_STATUS, User } from "@/types/user"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { clearRoomAuth, loadRoomAuth } from "@/utils/roomAuth"
 import { useRunCode } from "@/context/RunCodeContext"
 
 function EditorPage() {
-    // Listen user online/offline status
     useUserActivity()
-    // Enable fullscreen mode
     useFullScreen()
+
     const navigate = useNavigate()
     const { roomId } = useParams()
     const { status, setCurrentUser, currentUser } = useAppContext()
-    const { socket } = useSocket()
+
+    const { socket, joinRoom } = useSocket()
+
     const location = useLocation()
     const { setInput } = useRunCode()
 
+    // 🔥 SINGLE SOURCE OF TRUTH
+    const hasJoinedOnce = useRef(false)
+
     const isReloadNavigation = () => {
         try {
-            const entry = performance.getEntriesByType?.("navigation")?.[0] as
-                | PerformanceNavigationTiming
-                | undefined
+            const entry = performance.getEntriesByType("navigation")?.[0] as PerformanceNavigationTiming | undefined
             if (entry?.type) return entry.type === "reload"
-            // legacy fallback
             return (performance as any)?.navigation?.type === 1
         } catch {
             return false
         }
     }
 
+    // ✅ ONLY JOIN LOGIC (ONE PLACE ONLY)
     useEffect(() => {
-        if (!roomId) return
-		const didReload = isReloadNavigation()
+        if (!socket || !roomId) return
 
-        // If this room was created from a share fork, preload stdin once.
+        // 🔥 BLOCK DUPLICATE JOIN
+        if (hasJoinedOnce.current) return
+
+        const didReload = isReloadNavigation()
+
         try {
             const raw = localStorage.getItem(`shareFork:${roomId}`)
             if (raw) {
-                const parsed = JSON.parse(raw) as { stdin?: string }
+                const parsed = JSON.parse(raw)
                 if (typeof parsed?.stdin === "string") setInput(parsed.stdin)
                 localStorage.removeItem(`shareFork:${roomId}`)
             }
-        } catch {
-            // ignore
-        }
+        } catch {}
 
-        // Refresh-safe join: prefer persisted token for this room.
         const persisted = loadRoomAuth(roomId)
         const usernameFromNav = location.state?.username
 
-        const tokenLooksValid = !!persisted?.token && /^\S+\.\S+\.\S+$/.test(persisted.token)
+        const tokenLooksValid =
+            !!persisted?.token && /^\S+\.\S+\.\S+$/.test(persisted.token)
 
+        // 🔥 REFRESH CASE (STAY IN ROOM)
         if (didReload && tokenLooksValid) {
             const user: User = {
-                username: persisted.username || usernameFromNav || currentUser.username || "",
+                username:
+                    persisted.username ||
+                    usernameFromNav ||
+                    currentUser.username ||
+                    "",
                 roomId,
                 userId: persisted.userId,
                 role: persisted.role,
             }
+
             setCurrentUser(user)
-            socket.emit(SocketEvent.JOIN_REQUEST, { roomId, token: persisted.token, username: user.username })
+
+            joinRoom({
+                roomId,
+                token: persisted.token,
+                username: user.username,
+            })
+
+            hasJoinedOnce.current = true
             return
         }
 
-		// If localStorage is stale/partial, ignore it on cold start so Join UI can render.
-		if (!didReload && persisted && !tokenLooksValid) {
-			clearRoomAuth(roomId)
-		}
+        // cleanup bad token
+        if (!didReload && persisted && !tokenLooksValid) {
+            clearRoomAuth(roomId)
+        }
 
-        // Fallback: legacy flow (requires navigation state)
-        // If we're navigating to a different room, don't short-circuit just because we already have a username.
-        if (currentUser.username.length > 0 && currentUser.roomId === roomId) return
+        // already in room
+        if (
+            currentUser.username.length > 0 &&
+            currentUser.roomId === roomId
+        )
+            return
+
+        // first time join
         if (usernameFromNav === undefined) {
-            navigate("/", {
-                state: { roomId },
-            })
+            navigate("/", { state: { roomId } })
         } else {
             const user: User = { username: usernameFromNav, roomId }
             setCurrentUser(user)
-            socket.emit(SocketEvent.JOIN_REQUEST, user)
+
+            joinRoom(user)
+            hasJoinedOnce.current = true
         }
     }, [
         currentUser.username,
@@ -98,44 +118,11 @@ function EditorPage() {
         socket,
     ])
 
-    // Re-send token on socket reconnect (single join per socket id)
+    // ❌ REMOVED RECONNECT JOIN (IMPORTANT FIX)
+
     useEffect(() => {
-        if (!roomId) return
-		const didReload = isReloadNavigation()
-        const canAutoRejoin = () => {
-            // Auto-rejoin is allowed only after a reload (refresh) or after an explicit join in this tab.
-            // We infer explicit join by the presence of a valid persisted token AND an active editor route.
-            // (Token is written only after JOIN_ACCEPTED.)
-            const persisted = loadRoomAuth(roomId)
-            const tokenLooksValid = !!persisted?.token && /^\S+\.\S+\.\S+$/.test(persisted.token)
-            return (didReload && tokenLooksValid) || tokenLooksValid
-        }
+        if (!roomId || !socket) return
 
-        let lastJoinedSocketId: string | null = null
-
-        const joinWithToken = () => {
-            const persisted = loadRoomAuth(roomId)
-			const tokenLooksValid = !!persisted?.token && /^\S+\.\S+\.\S+$/.test(persisted.token)
-			if (!tokenLooksValid) return
-			if (!canAutoRejoin()) return
-            if (!socket.id) return
-            if (lastJoinedSocketId === socket.id) return
-            lastJoinedSocketId = socket.id
-            socket.emit(SocketEvent.JOIN_REQUEST, { roomId, token: persisted.token, username: persisted.username || currentUser.username })
-        }
-
-        // join immediately if already connected
-        if (socket.connected) joinWithToken()
-        socket.on("connect", joinWithToken)
-
-        return () => {
-            socket.off("connect", joinWithToken)
-        }
-    }, [currentUser.username, roomId, socket])
-
-    // If the server rejects an auto-rejoin token, fall back to Join UI.
-    useEffect(() => {
-        if (!roomId) return
         const didReload = isReloadNavigation()
         if (!didReload) return
 
@@ -143,14 +130,19 @@ function EditorPage() {
             const message =
                 typeof payload === "string"
                     ? payload
-                    : (payload as { message?: string } | null)?.message
-            if (message === "join_failed" || message === "invalid_username") {
+                    : (payload as any)?.message
+
+            if (
+                message === "join_failed" ||
+                message === "invalid_username"
+            ) {
                 clearRoomAuth(roomId)
                 navigate("/", { state: { roomId } })
             }
         }
 
         socket.on("error", onError)
+
         return () => {
             socket.off("error", onError)
         }
@@ -163,7 +155,7 @@ function EditorPage() {
     return (
         <SplitterComponent>
             <Sidebar />
-            <WorkSpace/>
+            <WorkSpace />
         </SplitterComponent>
     )
 }

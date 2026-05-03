@@ -82,6 +82,7 @@ MONGODB_URI=<mongodb-connection-string>
 JWT_SECRET=<jwt-secret>
 JWT_EXPIRES_IN=7d
 JUDGE0_URL=<judge0-base-url>
+REDIS_URL=redis://localhost:6379
 JUDGE0_AUTH_TOKEN=<optional-token>
 JUDGE0_AUTH_USER=<optional-user>
 JUDGE0_RAPIDAPI_KEY=<optional-rapidapi-key>
@@ -91,6 +92,8 @@ JUDGE0_RAPIDAPI_HOST=<optional-rapidapi-host>
 Notes:
 - For a fully free setup without VPS, you can use Judge0 CE public endpoint: `JUDGE0_URL=https://ce.judge0.com`.
 - If your Judge0 provider requires auth, set the matching auth variables above.
+- `REDIS_URL` enables the Redis-backed Socket.IO adapter for multi-instance scaling.
+- If you put multiple server replicas behind a load balancer, keep sticky sessions enabled for Socket.IO transports.
 
 ### 🖥 Client (`client/.env`)
 
@@ -127,6 +130,7 @@ Run the full stack locally using Docker Compose.
 - Client (Vite + nginx) → http://localhost:5173
 - Server (Express + Socket.IO) → http://localhost:3000
 - MongoDB → persistent database (Docker volume)
+- Redis → shared Socket.IO pub/sub for horizontal scaling
 
 ### 1️⃣ Environment variables (optional)
 

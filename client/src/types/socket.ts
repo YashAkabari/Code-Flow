@@ -10,6 +10,7 @@ enum SocketEvent {
     ROLE_UPDATED = "role-updated",
     USER_REMOVED = "user-removed",
     ROOM_UPDATED = "ROOM_UPDATED",
+    USER_ROLE_CHANGED = "USER_ROLE_CHANGED",
     ROOM_DELETED = "ROOM_DELETED",
     SYNC_FILE_STRUCTURE = "sync-file-structure",
     DIRECTORY_CREATED = "directory-created",
@@ -40,7 +41,8 @@ enum SocketEvent {
 }
 
 interface SocketContext {
-    socket: Socket
+    socket: Socket | null
+    joinRoom: (payload: any) => void
 }
 
 export { SocketEvent, SocketContext, SocketId }
