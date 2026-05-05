@@ -2,7 +2,6 @@ import { DrawingData } from "@/types/app"
 import {
     SocketContext as SocketContextType,
     SocketEvent,
-    SocketId,
 } from "@/types/socket"
 import { RemoteUser, USER_STATUS, User } from "@/types/user"
 import {
@@ -17,8 +16,7 @@ import {
 import { toast } from "react-hot-toast"
 import { Socket, io } from "socket.io-client"
 import { useAppContext } from "./AppContext"
-import { clearRoomAuth, loadRoomAuth, saveRoomAuth } from "@/utils/roomAuth"
-import type { ChatMode, RoomRole, RoomState } from "@/types/room"
+import { saveRoomAuth } from "@/utils/roomAuth"
 import { BACKEND_URL } from "@/config/backend"
 
 const SocketContext = createContext<SocketContextType | null>(null)
@@ -26,13 +24,12 @@ let socketSingleton: Socket | null = null
 
 export const useSocket = (): SocketContextType => {
     const context = useContext(SocketContext)
-    if (!context) {
-        throw new Error("useSocket must be used within a SocketProvider")
+    if (!context || !context.socket) {
+        throw new Error("useSocket must be used within a SocketProvider and the socket must be initialized")
     }
     return context
 }
 
-const SYNCING_TOAST_ID = "syncing-data"
 
 const SocketProvider = ({ children }: { children: ReactNode }) => {
     const socketRef = useRef<Socket | null>(null)
@@ -40,20 +37,11 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
     const [socket, setSocket] = useState<Socket | null>(null)
 
     const {
-        users,
         setUsers,
         setStatus,
         setCurrentUser,
-        currentUser,
-        setRoom,
-        drawingData,
         setDrawingData,
     } = useAppContext()
-
-    const lastRoomStateRef = useRef<{ roomId: string | null; chatMode: ChatMode | null }>({
-        roomId: null,
-        chatMode: null,
-    })
 
     // ✅ SINGLETON SOCKET
     useEffect(() => {

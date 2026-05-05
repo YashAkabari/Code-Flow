@@ -41,7 +41,7 @@ enum SocketEvent {
 }
 
 interface SocketContext {
-    socket: Socket | null
+    socket: Socket
     joinRoom: (payload: any) => void
 }
 

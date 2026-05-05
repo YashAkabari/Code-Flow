@@ -2,7 +2,6 @@ import { WebRTCManager } from "@/services/webrtcManager"
 import { CallContextType } from "@/types/call"
 import { useAppContext } from "@/context/AppContext"
 import { useSocket } from "@/context/SocketContext"
-import toast from "react-hot-toast"
 import {
   ReactNode,
   createContext,
@@ -26,7 +25,7 @@ export const useCall = (): CallContextType => {
 
 export function CallProvider({ children }: { children: ReactNode }) {
   const { socket } = useSocket()
-  const { currentUser, users } = useAppContext()
+  const { currentUser } = useAppContext()
   const roomId = currentUser?.roomId
 
   // ✅ SAFE EMIT (CORE FIX)

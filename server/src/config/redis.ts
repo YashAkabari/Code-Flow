@@ -20,7 +20,19 @@ const createRedisClients = async (): Promise<RedisClients | null> => {
 	}
 
 	try {
-		const dataClient = createClient({ url: redisUrl })
+		const isUpstash = redisUrl.includes("upstash.io") || redisUrl.startsWith("rediss://")
+		const clientOptions: any = { url: redisUrl }
+
+		if (isUpstash) {
+			clientOptions.socket = {
+				tls: true,
+				reconnectStrategy: (retries: number) => Math.min(retries * 50, 2000),
+			}
+			clientOptions.pingInterval = 1000 * 60 * 4 // 4 minutes to keep connection alive
+			clientOptions.disableOfflineQueue = true
+		}
+
+		const dataClient = createClient(clientOptions)
 		const pubClient = dataClient.duplicate()
 		const subClient = dataClient.duplicate()
 

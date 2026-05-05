@@ -9,6 +9,7 @@ function useUserActivity() {
     const { socket } = useSocket()
 
     const handleUserVisibilityChange = useCallback(() => {
+        if (!socket) return
         if (document.visibilityState === "visible")
             socket.emit(SocketEvent.USER_ONLINE, { socketId: socket.id })
         else if (document.visibilityState === "hidden") {
@@ -65,6 +66,8 @@ function useUserActivity() {
     )
 
     useEffect(() => {
+        if (!socket) return
+
         document.addEventListener(
             "visibilitychange",
             handleUserVisibilityChange,
