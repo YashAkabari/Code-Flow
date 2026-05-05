@@ -40,7 +40,10 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         setUsers,
         setStatus,
         setCurrentUser,
+        currentUser,
+        drawingData,
         setDrawingData,
+        setRoom,
     } = useAppContext()
 
     // ✅ SINGLETON SOCKET
@@ -127,6 +130,26 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         setDrawingData(drawingData)
     }, [setDrawingData])
 
+    const handleRequestDrawing = useCallback(({ socketId }: { socketId: string }) => {
+        if (drawingData && Object.keys(drawingData).length > 0) {
+            socket?.emit(SocketEvent.SYNC_DRAWING, { socketId, drawingData })
+        }
+    }, [drawingData, socket])
+
+    const handleUserRemoved = useCallback(({ userId }: { userId: string }) => {
+        if (currentUser.userId === userId) {
+            toast.error("You have been removed from the room")
+            socket?.disconnect()
+            window.location.href = "/"
+        }
+    }, [currentUser.userId, socket])
+
+    const handleRoomDeleted = useCallback(() => {
+        toast.error("This room has been deleted by the owner")
+        socket?.disconnect()
+        window.location.href = "/"
+    }, [socket])
+
     // =========================
     // SOCKET LISTENERS
     // =========================
@@ -140,6 +163,10 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         socket.on(SocketEvent.USER_JOINED, handleUserJoined)
         socket.on(SocketEvent.USER_DISCONNECTED, handleUserLeft)
         socket.on(SocketEvent.SYNC_DRAWING, handleDrawingSync)
+        socket.on(SocketEvent.REQUEST_DRAWING, handleRequestDrawing)
+        socket.on(SocketEvent.ROOM_UPDATED, setRoom)
+        socket.on(SocketEvent.USER_REMOVED, handleUserRemoved)
+        socket.on(SocketEvent.ROOM_DELETED, handleRoomDeleted)
 
         // 🔥 RESET JOIN FLAG
         socket.on("disconnect", () => {
@@ -161,10 +188,14 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
             socket.off(SocketEvent.USER_JOINED, handleUserJoined)
             socket.off(SocketEvent.USER_DISCONNECTED, handleUserLeft)
             socket.off(SocketEvent.SYNC_DRAWING, handleDrawingSync)
+            socket.off(SocketEvent.REQUEST_DRAWING, handleRequestDrawing)
+            socket.off(SocketEvent.ROOM_UPDATED, setRoom)
+            socket.off(SocketEvent.USER_REMOVED, handleUserRemoved)
+            socket.off(SocketEvent.ROOM_DELETED, handleRoomDeleted)
             socket.off("disconnect")
             clearInterval(heartbeatInterval)
         }
-    }, [socket, handleError, handleUsernameExist, handleJoiningAccept, handleUserJoined, handleUserLeft, handleDrawingSync])
+    }, [socket, handleError, handleUsernameExist, handleJoiningAccept, handleUserJoined, handleUserLeft, handleDrawingSync, handleRequestDrawing, handleUserRemoved, handleRoomDeleted, setRoom])
 
     if (!socket) return null
 

@@ -2,6 +2,7 @@ import { WebRTCManager } from "@/services/webrtcManager"
 import { CallContextType } from "@/types/call"
 import { useAppContext } from "@/context/AppContext"
 import { useSocket } from "@/context/SocketContext"
+import toast from "react-hot-toast"
 import {
   ReactNode,
   createContext,
@@ -146,7 +147,56 @@ export function CallProvider({ children }: { children: ReactNode }) {
   // =========================
 
   useEffect(() => {
-    if (!socket) return   // ✅ CRITICAL FIX
+    if (!socket) return
+
+    const onRinging = ({ ownerSocketId, startedAt }: any) => {
+      setCallActive(true)
+      setCallOwnerSocketId(ownerSocketId)
+      setCallStartedAt(startedAt)
+    }
+
+    const onPresence = (state: any) => {
+      if (!state) return
+      setCallActive(state.isActive)
+      if (state.startedAt) setCallStartedAt(state.startedAt)
+      if (state.ownerSocketId) setCallOwnerSocketId(state.ownerSocketId)
+      
+      const newParticipants = (state.participants || []).map((p: any) => p.socketId)
+      setParticipants(newParticipants)
+      
+      const newMuted: Record<string, boolean> = {}
+      ;(state.participants || []).forEach((p: any) => {
+        newMuted[p.socketId] = p.isMuted
+      })
+      setMutedBySocketId(newMuted)
+    }
+
+    const onKicked = () => {
+      leaveCall()
+      setCallActive(false)
+      toast.error("You were removed from the call.")
+    }
+
+    const onForceMute = ({ isMuted: forcedMuted }: any) => {
+      setIsMuted(forcedMuted)
+      const manager = managerRef.current
+      const stream = manager?.getLocalStream()
+      if (stream) {
+        stream.getAudioTracks().forEach((t) => (t.enabled = !forcedMuted))
+      }
+    }
+
+    const onRestore = ({ ownerSocketId, startedAt, isMuted: restoredMuted }: any) => {
+      setCallActive(true)
+      setCallOwnerSocketId(ownerSocketId)
+      setCallStartedAt(startedAt)
+      setInCall(true)
+      setIsMuted(restoredMuted)
+    }
+
+    const onJoinedNotify = ({ username }: any) => {
+      toast.success(`${username} joined the voice call`)
+    }
 
     const onPeerLeft = ({ peerId }: any) => {
       console.log("peer left", peerId)
@@ -155,12 +205,28 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const onEnded = () => {
       leaveCall()
       setCallActive(false)
+      setCallStartedAt(null)
+      setCallOwnerSocketId(null)
+      setParticipants([])
+      setMutedBySocketId({})
     }
 
+    socket.on("call:ringing", onRinging)
+    socket.on("call:presence", onPresence)
+    socket.on("call:kicked", onKicked)
+    socket.on("call:force-mute", onForceMute)
+    socket.on("call:restore", onRestore)
+    socket.on("call:joined-notify", onJoinedNotify)
     socket.on("call:peer-left", onPeerLeft)
     socket.on("call:ended", onEnded)
 
     return () => {
+      socket.off("call:ringing", onRinging)
+      socket.off("call:presence", onPresence)
+      socket.off("call:kicked", onKicked)
+      socket.off("call:force-mute", onForceMute)
+      socket.off("call:restore", onRestore)
+      socket.off("call:joined-notify", onJoinedNotify)
       socket.off("call:peer-left", onPeerLeft)
       socket.off("call:ended", onEnded)
     }

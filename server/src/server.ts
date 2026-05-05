@@ -102,6 +102,9 @@ app.set("io", io)
 
 void configureSocketIoRedisAdapter(io)
 
+const DISCONNECT_GRACE_MS = parseInt(process.env.DISCONNECT_GRACE_MS || "5000", 10)
+const disconnectTimers = new Map<string, NodeJS.Timeout>()
+
 io.on("connection", (socket) => {
 
 
@@ -206,6 +209,13 @@ io.on("connection", (socket) => {
 
 				if (existingSocketId === socket.id) {
 					return
+				}
+				
+				const existingTimer = disconnectTimers.get(dbUserId)
+				if (existingTimer) {
+					clearTimeout(existingTimer)
+					disconnectTimers.delete(dbUserId)
+					console.log("RECONNECT - cancelled disconnect for", dbUserId)
 				}
 				
 
@@ -642,35 +652,53 @@ io.on("connection", (socket) => {
 						socket.broadcast.to(roomId).emit("call:peer-left", { peerId: socket.id })
 					}
 
-					socket.broadcast.to(roomId).emit(SocketEvent.USER_DISCONNECTED, { user })
+					socket.broadcast.to(roomId).emit(SocketEvent.USER_OFFLINE, { socketId: socket.id })
 					
-					await userModel.removeUserBySocketId(socket.id)
-					socket.leave(roomId)
-
-					// Keep room state and audit logs in sync for all clients
-					try {
-						const member = await RoomMember.findOne({ roomId, userId: user.userId }).lean()
-						const role = (member?.role as RoomRole) ?? user.role ?? RoomRole.USER
-						await logAction({
-							roomId,
-							actorId: user.userId,
-							actorRole: role,
-							action: AuditAction.USER_LEFT_ROOM,
-							targetType: "USER",
-							targetId: user.userId,
-							targetName: user.username,
-							metadata: { username: user.username },
-						})
-					} catch (err) {
-						console.warn("failed to log user leave", err)
+					const existingTimer = disconnectTimers.get(user.userId)
+					if (existingTimer) {
+						clearTimeout(existingTimer)
+						disconnectTimers.delete(user.userId)
 					}
 
-					try {
-						const roomState = await buildRoomState(roomId)
-						io.to(roomId).emit(SocketEvent.ROOM_UPDATED, roomState)
-					} catch (err) {
-						console.warn("failed to build room state", err)
-					}
+					const timer = setTimeout(() => {
+						void (async () => {
+							const currentSocketId = await userModel.getSocketIdByUserId(roomId, user.userId)
+							if (currentSocketId && currentSocketId !== socket.id) {
+								return // User reconnected, do nothing
+							}
+
+							disconnectTimers.delete(user.userId)
+							socket.broadcast.to(roomId).emit(SocketEvent.USER_DISCONNECTED, { user })
+							await userModel.removeUserBySocketId(socket.id)
+
+							// Keep room state and audit logs in sync for all clients
+							try {
+								const member = await RoomMember.findOne({ roomId, userId: user.userId }).lean()
+								const role = (member?.role as RoomRole) ?? user.role ?? RoomRole.USER
+								await logAction({
+									roomId,
+									actorId: user.userId,
+									actorRole: role,
+									action: AuditAction.USER_LEFT_ROOM,
+									targetType: "USER",
+									targetId: user.userId,
+									targetName: user.username,
+									metadata: { username: user.username },
+								})
+							} catch (err) {
+								console.warn("failed to log user leave", err)
+							}
+
+							try {
+								const roomState = await buildRoomState(roomId)
+								io.to(roomId).emit(SocketEvent.ROOM_UPDATED, roomState)
+							} catch (err) {
+								console.warn("failed to build room state", err)
+							}
+						})()
+					}, DISCONNECT_GRACE_MS)
+
+					disconnectTimers.set(user.userId, timer)
 				})()
 			})
 
