@@ -7,6 +7,9 @@ export class WebRTCManager {
     private localStream: MediaStream | null = null
     private readonly rtcConfig: RTCConfiguration
 
+    public onSignal?: (peerId: string, signal: any) => void
+    public onTrack?: (peerId: string, track: MediaStreamTrack, stream: MediaStream) => void
+
     constructor(options: WebRTCManagerOptions = {}) {
         this.rtcConfig = {
             iceServers:
@@ -64,6 +67,17 @@ export class WebRTCManager {
             for (const track of stream.getTracks()) {
                 peer.addTrack(track, stream)
             }
+        }
+
+        peer.onicecandidate = (event) => {
+            if (event.candidate) {
+                this.onSignal?.(peerId, { type: "ice-candidate", candidate: event.candidate })
+            }
+        }
+
+        peer.ontrack = (event) => {
+            const stream = event.streams[0] ?? new MediaStream([event.track])
+            this.onTrack?.(peerId, event.track, stream)
         }
 
         this.peers.set(peerId, peer)
