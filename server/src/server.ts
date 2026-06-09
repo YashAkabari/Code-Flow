@@ -5,6 +5,8 @@ import cors from "cors"
 import { SocketEvent, SocketId } from "./types/socket"
 import { USER_CONNECTION_STATUS, User } from "./types/user"
 import { Server } from "socket.io"
+import * as Y from "yjs"
+import { encodeAwarenessUpdate, applyAwarenessUpdate } from "y-protocols/awareness"
 import path from "path"
 import * as userModel from "./models/userModel"
 import routes from "./routes"
@@ -26,6 +28,13 @@ import { canWriteFile } from "./rbac/fileWritePermissions"
 import { getRoomFileMode } from "./services/roomFilePolicyCache"
 import { canSendMessageEffective, canWriteFileEffective, canUseDrawingEffective } from "./rbac/manualPermissions"
 import { getRoomDrawingMode } from "./services/roomDrawingPolicyCache"
+import {
+	applyCollaborationAwarenessUpdate,
+	applyCollaborationSnapshot,
+	applyCollaborationUpdate,
+	clearCollaborationSession,
+	getCollaborationSyncState,
+} from "./services/collaborationService"
 import {
 	buildCallPresencePayload,
 	clearPendingDisconnectUntil,
@@ -106,6 +115,45 @@ const DISCONNECT_GRACE_MS = parseInt(process.env.DISCONNECT_GRACE_MS || "5000", 
 const disconnectTimers = new Map<string, NodeJS.Timeout>()
 
 io.on("connection", (socket) => {
+
+	// Yjs in-memory docs keyed by `${roomId}:${fileId}`
+	// Stored on module-level to survive across socket reconnects in this Node process.
+	// We keep a simple TTL-based cleanup below.
+	const docs: Map<string, { doc: Y.Doc; awareness: any; lastSeen: number }> = (io as any)._yjs_docs ||= new Map()
+	const DOC_TTL_MS = 1000 * 60 * 60 // 1 hour
+
+	const getDocKey = (roomId: string, fileId: string) => `${roomId}:${fileId}`
+
+	const getOrCreateDoc = (roomId: string, fileId: string) => {
+		const key = getDocKey(roomId, fileId)
+		let entry = docs.get(key)
+		if (!entry) {
+			const doc = new Y.Doc()
+			// awareness is a lightweight object used to share cursors/presence
+			const awareness = new (require("y-protocols/awareness").Awareness)(doc)
+			entry = { doc, awareness, lastSeen: Date.now() }
+			docs.set(key, entry)
+		} else {
+			entry.lastSeen = Date.now()
+		}
+		return entry
+	}
+
+	// Periodic cleanup of old docs
+	if (!(io as any)._yjs_cleanup_interval) {
+		(io as any)._yjs_cleanup_interval = setInterval(() => {
+			const now = Date.now()
+			for (const [k, v] of docs.entries()) {
+				if (now - v.lastSeen > DOC_TTL_MS) {
+					try {
+						v.doc.destroy()
+					} catch {}
+					docs.delete(k)
+				}
+			}
+		}, 1000 * 60)
+	}
+
 
 
 		const handleJoinRequest = async (payload: { roomId?: string; username?: string; token?: string }) => {
@@ -753,8 +801,83 @@ io.on("connection", (socket) => {
 					await setActiveCallState(roomId, state)
 					await broadcastCallPresence(roomId, state)
 				})()
-			},
-		)
+			})
+
+			socket.on(SocketEvent.YJS_FILE_SYNC_REQUEST, ({ fileId, initialContent }: { fileId: string; initialContent?: string }) => {
+				void (async () => {
+					const user = await userModel.getUserBySocketId(socket.id)
+					if (!user) return
+					const roomId = user.roomId
+					if (!roomId || !fileId) return
+
+					console.debug('[yjs][server] YJS_FILE_SYNC_REQUEST from', socket.id, 'room:', roomId, 'file:', fileId)
+
+					const syncState = getCollaborationSyncState({
+						roomId,
+						fileId,
+						initialContent,
+					})
+
+					io.to(socket.id).emit(SocketEvent.YJS_FILE_SYNC, {
+						fileId,
+						update: syncState.update,
+						awareness: syncState.awareness,
+						content: syncState.content,
+					})
+				})()
+			})
+
+			socket.on(SocketEvent.YJS_FILE_UPDATE, ({ fileId, update, initialContent }: { fileId: string; update: Uint8Array; initialContent?: string }) => {
+				void (async () => {
+					const user = await userModel.getUserBySocketId(socket.id)
+					if (!user) return
+					const roomId = user.roomId
+					console.debug('[yjs][server] YJS_FILE_UPDATE received from', socket.id, 'room:', roomId, 'file:', fileId, 'bytes:', update?.byteLength)
+					const fileMode = await getRoomFileMode(roomId)
+					const role = user.role ?? RoomRole.USER
+					if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
+
+					const nextState = applyCollaborationUpdate({
+						roomId,
+						fileId,
+						update,
+						initialContent,
+					})
+
+					socket.broadcast.to(roomId).emit(SocketEvent.YJS_FILE_UPDATE, {
+						fileId,
+						update,
+					})
+					console.debug('[yjs][server] broadcast YJS_FILE_UPDATE for', roomId, fileId)
+
+					socket.broadcast.to(roomId).emit(SocketEvent.FILE_UPDATED, {
+						fileId,
+						newContent: nextState.content,
+					})
+				})()
+			})
+
+			socket.on(SocketEvent.YJS_AWARENESS_UPDATE, ({ fileId, update }: { fileId: string; update: Uint8Array }) => {
+				void (async () => {
+					const user = await userModel.getUserBySocketId(socket.id)
+					if (!user) return
+					const roomId = user.roomId
+					console.debug('[yjs][server] YJS_AWARENESS_UPDATE from', socket.id, 'room:', roomId, 'file:', fileId, 'bytes:', update?.byteLength)
+					if (!roomId || !fileId) return
+
+					const awarenessUpdate = applyCollaborationAwarenessUpdate({
+						roomId,
+						fileId,
+						update,
+					})
+
+					socket.broadcast.to(roomId).emit(SocketEvent.YJS_AWARENESS_UPDATE, {
+						fileId,
+						update: awarenessUpdate,
+					})
+					console.debug('[yjs][server] broadcast YJS_AWARENESS_UPDATE for', roomId, fileId)
+				})()
+			})
 
 		// Call owner (the starter) and room Owner/Admin can kick a participant from the call.
 		socket.on(
@@ -1213,15 +1336,26 @@ io.on("connection", (socket) => {
 			const fileMode = await getRoomFileMode(roomId)
 			const role = user.role ?? RoomRole.USER
 			if (!(await canWriteFilesForUser(roomId, user.userId, role, fileMode))) return
+			const nextState = applyCollaborationSnapshot({
+				roomId,
+				fileId,
+				content: typeof newContent === "string" ? newContent : "",
+			})
+			socket.broadcast.to(roomId).emit(SocketEvent.YJS_FILE_UPDATE, {
+				fileId,
+				update: nextState.update,
+			})
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_UPDATED, {
 				fileId,
-				newContent,
+				newContent: nextState.content,
 			})
 
 			// Optional: We might not want to log every single keystroke/update if it's too frequent.
 			// Reduced spam by removing log here.
 		})()
 	})
+
+
 
 	socket.on(SocketEvent.FILE_RENAMED, ({ fileId, oldName, newName }) => {
 		; (async () => {
@@ -1258,6 +1392,7 @@ io.on("connection", (socket) => {
 			const roomId = user.roomId
 			const role = user.role ?? RoomRole.USER
 			if (!(await canManageFilesForUser(roomId, user.userId, role))) return
+			clearCollaborationSession(roomId, fileId)
 			socket.broadcast.to(roomId).emit(SocketEvent.FILE_DELETED, { fileId, fileName })
 
 			// fileName from client is already full path

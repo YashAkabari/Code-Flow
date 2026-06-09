@@ -102,3 +102,10 @@ select {
         transform: rotate(10deg);
     }
 }
+
+/* Hide default y-codemirror.next cursors and selections to avoid duplicates */
+.cm-ySelectionCaret,
+.cm-ySelection,
+.cm-yLineSelection {
+    display: none !important;
+}

@@ -3,52 +3,47 @@ import { useFileSystem } from "@/context/FileContext"
 import { useSettings } from "@/context/SettingContext"
 import { useSocket } from "@/context/SocketContext"
 import usePageEvents from "@/hooks/usePageEvents"
+import { useCollaborativeFileSession } from "@/hooks/useCollaborativeFileSession"
 import { editorThemes } from "@/resources/Themes"
 import { FileSystemItem } from "@/types/file"
 import { SocketEvent } from "@/types/socket"
+import { canUserWriteFilesEffective } from "@/utils/manualPermissions"
+import { loadRoomAuth } from "@/utils/roomAuth"
 import { color } from "@uiw/codemirror-extensions-color"
 import { hyperLink } from "@uiw/codemirror-extensions-hyper-link"
 import { LanguageName, loadLanguage } from "@uiw/codemirror-extensions-langs"
-import CodeMirror, {
-    Extension,
-    ViewUpdate,
-    scrollPastEnd,
-} from "@uiw/react-codemirror"
-import { EditorView } from "@codemirror/view"
-import { useEffect, useMemo, useState, useRef, useCallback } from "react"
+import { basicSetup } from "codemirror"
+import { Extension, EditorState } from "@codemirror/state"
+import { EditorView, ViewUpdate, scrollPastEnd } from "@codemirror/view"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import toast from "react-hot-toast"
+// y-codemirror.next is used via the collaboration hook; no direct annotation import here
 import { collaborativeHighlighting, updateRemoteUsers } from "./collaborativeHighlighting"
-import { canUserWriteFilesEffective } from "@/utils/manualPermissions"
-import { loadRoomAuth } from "@/utils/roomAuth"
+import { USER_CONNECTION_STATUS } from "@/types/user"
+import * as Y from "yjs"
 
 function Editor({ readOnly }: { readOnly?: boolean }) {
-    const { users, currentUser, room } = useAppContext()
+    const { currentUser, room } = useAppContext()
     const { activeFile, setActiveFile } = useFileSystem()
     const { theme, language, fontSize } = useSettings()
     const { socket } = useSocket()
-    const [timeOut, setTimeOut] = useState(setTimeout(() => {}, 0))
-    const filteredUsers = useMemo(() => {
-        const others = users.filter((u) => u.username !== currentUser.username)
-
-        // Only show remote cursors/selections for users in the same active file.
-        const sameFile = activeFile?.id
-            ? others.filter((u) => (u as any).currentFile === activeFile.id)
-            : []
-
-        if (!room?.fileMode) return sameFile
-
-        const membersById = new Map((room?.members || []).map((m) => [m.id, m]))
-        return sameFile.filter((u) => {
-            const member = membersById.get((u as any).userId)
-            const role = ((member?.role || (u as any).role || "USER") as any)
-            return canUserWriteFilesEffective(room as any, member as any, role)
-        })
-    }, [users, currentUser.username, room?.fileMode, room?.members, activeFile?.id])
+    const editorContainerRef = useRef<HTMLDivElement | null>(null)
+    const editorViewRef = useRef<EditorView | null>(null)
+    const activeFileRef = useRef<FileSystemItem | null>(activeFile)
+    const canEditRef = useRef(true)
+    const typingPauseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const cursorMoveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const lastCursorPositionRef = useRef<number>(0)
+    const lastSelectionRef = useRef<{ start?: number; end?: number }>({})
     const [extensions, setExtensions] = useState<Extension[]>([])
-    const editorRef = useRef<any>(null)
-    const [lastCursorPosition, setLastCursorPosition] = useState<number>(0)
-    const [lastSelection, setLastSelection] = useState<{start?: number, end?: number}>({})
-    const cursorMoveTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+    const collaboration = useCollaborativeFileSession({
+        fileId: activeFile?.id,
+        initialContent: activeFile?.content || "",
+    })
+
+    useEffect(() => {
+        activeFileRef.current = activeFile
+    }, [activeFile])
 
     const canEdit = useMemo(() => {
         if (readOnly) return false
@@ -59,89 +54,105 @@ function Editor({ readOnly }: { readOnly?: boolean }) {
         return canUserWriteFilesEffective(room as any, selfMember as any, myRole)
     }, [currentUser.role, currentUser.roomId, currentUser.userId, room?.fileMode, room?.members, readOnly])
 
-    const onCodeChange = (code: string, view: ViewUpdate) => {
-        if (!activeFile) return
-		if (!canEdit) return
+    useEffect(() => {
+        canEditRef.current = canEdit
+    }, [canEdit])
 
-        const file: FileSystemItem = { ...activeFile, content: code }
-        setActiveFile(file)
+    const handleEditorUpdate = useCallback((update: ViewUpdate) => {
+        const currentFile = activeFileRef.current
+        if (!currentFile) return
 
-        // Get cursor position and selection range
-        const selection = view.state?.selection?.main
-        const cursorPosition = selection?.head || 0
-        const selectionStart = selection?.from
-        const selectionEnd = selection?.to
+        if (update.docChanged) {
+            const code = update.state.doc.toString()
+            setActiveFile({
+                ...currentFile,
+                content: code,
+            })
 
-        // Emit cursor and selection data
-        socket.emit(SocketEvent.TYPING_START, {
-            cursorPosition,
-            selectionStart,
-            selectionEnd,
-            fileId: activeFile.id,
-        })
-        socket.emit(SocketEvent.FILE_UPDATED, {
-            fileId: activeFile.id,
-            newContent: code,
-        })
-        clearTimeout(timeOut)
+            if (canEditRef.current) {
+                const selection = update.state.selection.main
+                const cursorPosition = selection.head || 0
+                const selectionStart = selection.from
+                const selectionEnd = selection.to
 
-        const newTimeOut = setTimeout(
-            () => socket.emit(SocketEvent.TYPING_PAUSE),
-            1000,
-        )
-        setTimeOut(newTimeOut)
-    }
-
-    // Handle cursor/selection changes without typing
-    const handleSelectionChange = useCallback((view: ViewUpdate) => {
-        if (!canEdit) return
-        if (!view.selectionSet) return
-
-        const selection = view.state?.selection?.main
-        const cursorPosition = selection?.head || 0
-        const selectionStart = selection?.from
-        const selectionEnd = selection?.to
-
-        // Check if cursor or selection actually changed
-        const cursorChanged = cursorPosition !== lastCursorPosition
-        const selectionChanged = selectionStart !== lastSelection.start || selectionEnd !== lastSelection.end
-
-        if (cursorChanged || selectionChanged) {
-            setLastCursorPosition(cursorPosition)
-            setLastSelection({ start: selectionStart, end: selectionEnd })
-
-            // Clear existing timeout
-            if (cursorMoveTimeoutRef.current) {
-                clearTimeout(cursorMoveTimeoutRef.current)
-            }
-
-            // Debounce cursor move events
-            cursorMoveTimeoutRef.current = setTimeout(() => {
-                socket.emit(SocketEvent.CURSOR_MOVE, {
+                socket.emit(SocketEvent.TYPING_START, {
                     cursorPosition,
                     selectionStart,
                     selectionEnd,
-                    fileId: activeFile?.id ?? null,
+                    fileId: currentFile.id,
                 })
-            }, 100) // 100ms debounce
+
+                if (typingPauseTimeoutRef.current) {
+                    clearTimeout(typingPauseTimeoutRef.current)
+                }
+
+                typingPauseTimeoutRef.current = setTimeout(() => {
+                    socket.emit(SocketEvent.TYPING_PAUSE)
+                }, 1000)
+            }
         }
-    }, [canEdit, lastCursorPosition, lastSelection, socket, activeFile?.id])
+
+        if (!canEditRef.current || !update.selectionSet) {
+            return
+        }
+
+        const selection = update.state.selection.main
+        const cursorPosition = selection.head || 0
+        const selectionStart = selection.from
+        const selectionEnd = selection.to
+
+        const cursorChanged = cursorPosition !== lastCursorPositionRef.current
+        const selectionChanged = selectionStart !== lastSelectionRef.current.start || selectionEnd !== lastSelectionRef.current.end
+
+        if (!cursorChanged && !selectionChanged) {
+            return
+        }
+
+        lastCursorPositionRef.current = cursorPosition
+        lastSelectionRef.current = { start: selectionStart, end: selectionEnd }
+
+        if (cursorMoveTimeoutRef.current) {
+            clearTimeout(cursorMoveTimeoutRef.current)
+        }
+
+        cursorMoveTimeoutRef.current = setTimeout(() => {
+            socket.emit(SocketEvent.CURSOR_MOVE, {
+                cursorPosition,
+                selectionStart,
+                selectionEnd,
+                fileId: currentFile.id,
+            })
+        }, 100)
+    }, [setActiveFile, socket])
 
     // Listen wheel event to zoom in/out and prevent page reload
     usePageEvents()
 
     useEffect(() => {
-        const extensions = [
+        const nextExtensions: Extension[] = [
+            basicSetup,
+        ]
+
+        // Ensure Yjs binding runs early so it controls the document state
+        if (collaboration.yjsExtension) {
+            nextExtensions.push(collaboration.yjsExtension)
+        }
+
+        // Add remote user highlighting (reads from state effect)
+        nextExtensions.push(...collaborativeHighlighting())
+
+        nextExtensions.push(
             color,
             hyperLink,
-            collaborativeHighlighting(),
-            EditorView.updateListener.of(handleSelectionChange),
+            EditorView.lineWrapping,
+            EditorView.updateListener.of(handleEditorUpdate),
             EditorView.editable.of(canEdit),
             scrollPastEnd(),
-        ]
+        )
+
         const langExt = loadLanguage(language.toLowerCase() as LanguageName)
         if (langExt) {
-            extensions.push(langExt)
+            nextExtensions.push(langExt)
         } else {
             toast.error(
                 "Syntax highlighting is unavailable for this language. Please adjust the editor settings; it may be listed under a different name.",
@@ -151,30 +162,143 @@ function Editor({ readOnly }: { readOnly?: boolean }) {
             )
         }
 
-        setExtensions(extensions)
-    }, [language, handleSelectionChange, canEdit])
+        nextExtensions.push(editorThemes[theme])
+        setExtensions(nextExtensions)
+    }, [language, theme, canEdit, handleEditorUpdate, collaboration.yjsExtension])
 
-    // Update remote users when filteredUsers changes
     useEffect(() => {
-        if (editorRef.current?.view) {
-            editorRef.current.view.dispatch({
-                effects: updateRemoteUsers.of(filteredUsers)
-            })
+        const parent = editorContainerRef.current
+        if (!parent) return
+
+        if (!activeFile) {
+            editorViewRef.current?.destroy()
+            editorViewRef.current = null
+            return
         }
-    }, [filteredUsers])
+
+        if (extensions.length === 0) return
+
+        const initialDoc = collaboration.yjsExtension ? "" : (activeFile.content || "")
+        const state = EditorState.create({
+            doc: initialDoc,
+            extensions,
+        })
+
+        const view = new EditorView({
+            state,
+            parent,
+        })
+
+        editorViewRef.current = view
+
+        // Wire awareness -> Editor decorations
+        const awareness = collaboration.awareness
+        if (awareness) {
+            const onAwarenessChange = () => {
+                try {
+                    const states = awareness.getStates()
+                    const users: any[] = []
+                    for (const [clientId, st] of states) {
+                        if (clientId === awareness.doc.clientID) continue
+                        if (!st || !st.user) continue
+                        const u = st.user
+                        // attempt to extract cursor/selection info from common fields
+                        let cursorPosition = -1
+                        let selectionStart: number | undefined = undefined
+                        let selectionEnd: number | undefined = undefined
+
+                        if (st.cursor && st.cursor.anchor && st.cursor.head) {
+                            try {
+                                const ydoc = awareness.doc
+                                const ytext = ydoc.getText("content")
+                                const anchor = Y.createAbsolutePositionFromRelativePosition(st.cursor.anchor, ydoc)
+                                const head = Y.createAbsolutePositionFromRelativePosition(st.cursor.head, ydoc)
+                                if (anchor && head && anchor.type === ytext && head.type === ytext) {
+                                    cursorPosition = head.index
+                                    selectionStart = Math.min(anchor.index, head.index)
+                                    selectionEnd = Math.max(anchor.index, head.index)
+                                }
+                            } catch (e) {
+                                console.debug("failed to extract Yjs relative positions", e)
+                            }
+                        } else if (typeof st.cursor === "number") {
+                            cursorPosition = st.cursor
+                        } else if (st.selection && typeof st.selection.anchor === "number") {
+                            const a = st.selection.anchor
+                            const h = st.selection.head ?? a
+                            selectionStart = Math.min(a, h)
+                            selectionEnd = Math.max(a, h)
+                            cursorPosition = h
+                        } else if (st.selection && typeof st.selection.from === "number") {
+                            selectionStart = st.selection.from
+                            selectionEnd = st.selection.to
+                            cursorPosition = st.selection.to
+                        }
+
+                        users.push({
+                            username: u.name || u.username || "Anonymous",
+                            roomId: currentUser.roomId || "",
+                            userId: u.userId || undefined,
+                            role: u.role || undefined,
+                            status: USER_CONNECTION_STATUS.ONLINE,
+                            cursorPosition: cursorPosition >= 0 ? cursorPosition : 0,
+                            typing: !!st.typing,
+                            currentFile: activeFile?.id ?? null,
+                            socketId: String(clientId),
+                            selectionStart,
+                            selectionEnd,
+                        })
+                    }
+
+                    view.dispatch({ effects: updateRemoteUsers.of(users) })
+                } catch (e) {
+                    console.debug("awareness mapping failed", e)
+                }
+            }
+
+            awareness.on("change", onAwarenessChange)
+            // trigger initial mapping
+            onAwarenessChange()
+
+            // cleanup when view is destroyed
+            const origDestroy = view.destroy
+            view.destroy = function () {
+                try {
+                    awareness.off("change", onAwarenessChange)
+                } catch (e) {
+                    /* ignore */
+                }
+                // call original
+                origDestroy.call(view)
+            }
+        }
+
+        return () => {
+            view.destroy()
+            if (editorViewRef.current === view) {
+                editorViewRef.current = null
+            }
+        }
+    }, [activeFile?.id, extensions])
+
+    useEffect(() => {
+        return () => {
+            if (typingPauseTimeoutRef.current) {
+                clearTimeout(typingPauseTimeoutRef.current)
+            }
+            if (cursorMoveTimeoutRef.current) {
+                clearTimeout(cursorMoveTimeoutRef.current)
+            }
+            editorViewRef.current?.destroy()
+        }
+    }, [])
 
     return (
-        <CodeMirror
-            ref={editorRef}
-            theme={editorThemes[theme]}
-            onChange={onCodeChange}
-            value={activeFile?.content}
-            extensions={extensions}
-            minHeight="100%"
-            maxWidth="100vw"
+        <div
+            ref={editorContainerRef}
+            className="h-full w-full"
             style={{
                 fontSize: fontSize + "px",
-                height: "100%",
             }}
         />
     )
