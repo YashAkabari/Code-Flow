@@ -43,26 +43,62 @@ function FileContextProvider({ children }: { children: ReactNode }) {
     const { socket } = useSocket()
     const { setUsers, drawingData, currentUser, setFileDirty } = useAppContext()
 
-    const [fileStructure, setFileStructure] =
-        useState<FileSystemItem>(initialFileStructure)
-    const initialOpenFiles = fileStructure.children
-        ? fileStructure.children
-        : []
-    const [openFiles, setOpenFiles] =
-        useState<FileSystemItem[]>(initialOpenFiles)
-    const [activeFile, setActiveFile] = useState<FileSystemItem | null>(
-        openFiles[0],
-    )
+    const getRoomIdFromPath = (): string => {
+        const path = window.location.pathname
+        const segments = path.split("/").filter(Boolean)
+        if (segments[0] === "editor" && segments[1]) {
+            return segments[1]
+        }
+        if (segments[0] === "share" && segments[1]) {
+            return segments[1]
+        }
+        return "_global"
+    };
 
     const freshInitialStructure = useCallback((): FileSystemItem => {
         // Avoid sharing/mutating the imported singleton across rooms.
         return JSON.parse(JSON.stringify(initialFileStructure)) as FileSystemItem
-    }, [])
+    }, []);
+
+    const loadInitialState = () => {
+        try {
+            const rid = getRoomIdFromPath()
+            const key = `files:${rid}`
+            const raw = localStorage.getItem(key)
+            if (raw) {
+                const parsed = JSON.parse(raw)
+                return {
+                    fileStructure: parsed.fileStructure || initialFileStructure,
+                    openFiles: Array.isArray(parsed.openFiles) ? parsed.openFiles : [],
+                    activeFile: parsed.activeFile || null
+                }
+            }
+        } catch (err) {
+            console.warn("failed to parse initial local storage files", err)
+        }
+        const nextStructure = JSON.parse(JSON.stringify(initialFileStructure)) as FileSystemItem
+        const nextOpenFiles = nextStructure.children ? nextStructure.children : []
+        return {
+            fileStructure: nextStructure,
+            openFiles: nextOpenFiles,
+            activeFile: nextOpenFiles[0] ?? null
+        }
+    };
+
+    const initialState = loadInitialState()
+
+    const [fileStructure, setFileStructure] =
+        useState<FileSystemItem>(initialState.fileStructure)
+    const [openFiles, setOpenFiles] =
+        useState<FileSystemItem[]>(initialState.openFiles)
+    const [activeFile, setActiveFile] = useState<FileSystemItem | null>(
+        initialState.activeFile,
+    )
 
     // load persisted file system for current room (if any)
     useEffect(() => {
         try {
-            const rid = currentUser?.roomId || "_global"
+            const rid = currentUser?.roomId || getRoomIdFromPath()
             const key = `files:${rid}`
             const raw = localStorage.getItem(key)
             if (raw) {
@@ -85,7 +121,7 @@ function FileContextProvider({ children }: { children: ReactNode }) {
     // persist file system for current room
     useEffect(() => {
         try {
-            const rid = currentUser?.roomId || "_global"
+            const rid = currentUser?.roomId || getRoomIdFromPath()
             const key = `files:${rid}`
             const payload = { fileStructure, openFiles, activeFile }
             localStorage.setItem(key, JSON.stringify(payload))

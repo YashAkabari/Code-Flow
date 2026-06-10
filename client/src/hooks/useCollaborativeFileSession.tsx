@@ -1,10 +1,11 @@
 import { useAppContext } from "@/context/AppContext"
 import { useSocket } from "@/context/SocketContext"
 import { SocketEvent } from "@/types/socket"
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import * as Y from "yjs"
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness"
 import { yCollab } from "y-codemirror.next"
+import { USER_STATUS } from "@/types/user"
 
 const TEXT_NAME = "content"
 const SERVER_ORIGIN = Symbol("server-collaboration-origin")
@@ -53,7 +54,12 @@ type UseCollaborativeFileSessionArgs = {
 
 export function useCollaborativeFileSession({ fileId, initialContent = "" }: UseCollaborativeFileSessionArgs) {
 	const { socket } = useSocket()
-	const { currentUser } = useAppContext()
+	const { currentUser, status } = useAppContext()
+	const [synced, setSynced] = useState(false)
+
+	useEffect(() => {
+		setSynced(false)
+	}, [fileId])
 
 	const session = useMemo<CollaborationSession | null>(() => {
 		if (!fileId) return null
@@ -74,6 +80,7 @@ export function useCollaborativeFileSession({ fileId, initialContent = "" }: Use
 	}, [fileId])
 
 	useEffect(() => {
+		if (status !== USER_STATUS.JOINED) return
 		if (!session) return
 
 		const localUserId = currentUser.userId || currentUser.roomId || currentUser.username
@@ -85,9 +92,10 @@ export function useCollaborativeFileSession({ fileId, initialContent = "" }: Use
 			role: currentUser.role || "USER",
 			userId: currentUser.userId || null,
 		})
-	}, [currentUser.role, currentUser.roomId, currentUser.userId, currentUser.username, session])
+	}, [currentUser.role, currentUser.roomId, currentUser.userId, currentUser.username, session, status])
 
 	useEffect(() => {
+		if (status !== USER_STATUS.JOINED) return
 		if (!session || !socket || !fileId) return
 
 		const handleSync = ({ fileId: incomingFileId, update, awareness }: { fileId: string; update: any; awareness?: any }) => {
@@ -101,6 +109,7 @@ export function useCollaborativeFileSession({ fileId, initialContent = "" }: Use
 						applyAwarenessUpdate(session.awareness, u8Awareness, SERVER_ORIGIN)
 					}
 				}
+				setSynced(true)
 				console.debug("[yjs] handleSync applied update for", fileId)
 			} catch (e) {
 				console.error("[yjs] error in handleSync", e)
@@ -182,10 +191,12 @@ export function useCollaborativeFileSession({ fileId, initialContent = "" }: Use
 			session.awareness.destroy()
 			session.ydoc.destroy()
 		}
-	}, [fileId, session, socket])
+	}, [fileId, session, socket, status])
 
 	return {
-		yjsExtension: session?.extension ?? null,
-		awareness: session?.awareness ?? null,
+		yjsExtension: synced ? (session?.extension ?? null) : null,
+		awareness: synced ? (session?.awareness ?? null) : null,
+		yText: synced ? (session?.yText ?? null) : null,
+		synced,
 	}
 }

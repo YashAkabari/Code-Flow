@@ -24,7 +24,7 @@ import * as Y from "yjs"
 
 function Editor({ readOnly }: { readOnly?: boolean }) {
     const { currentUser, room } = useAppContext()
-    const { activeFile, setActiveFile } = useFileSystem()
+    const { activeFile, setActiveFile, updateFileContent } = useFileSystem()
     const { theme, language, fontSize } = useSettings()
     const { socket } = useSocket()
     const editorContainerRef = useRef<HTMLDivElement | null>(null)
@@ -68,6 +68,7 @@ function Editor({ readOnly }: { readOnly?: boolean }) {
                 ...currentFile,
                 content: code,
             })
+            updateFileContent(currentFile.id, code)
 
             if (canEditRef.current) {
                 const selection = update.state.selection.main
@@ -178,7 +179,7 @@ function Editor({ readOnly }: { readOnly?: boolean }) {
 
         if (extensions.length === 0) return
 
-        const initialDoc = collaboration.yjsExtension ? "" : (activeFile.content || "")
+        const initialDoc = collaboration.yText ? collaboration.yText.toString() : (activeFile.content || "")
         const state = EditorState.create({
             doc: initialDoc,
             extensions,
@@ -197,11 +198,24 @@ function Editor({ readOnly }: { readOnly?: boolean }) {
             const onAwarenessChange = () => {
                 try {
                     const states = awareness.getStates()
-                    const users: any[] = []
+                    const uniqueUsers = new Map<string, any>()
                     for (const [clientId, st] of states) {
                         if (clientId === awareness.doc.clientID) continue
                         if (!st || !st.user) continue
                         const u = st.user
+
+                        const uUserId = u.userId || null
+                        const uUsername = u.name || u.username || ""
+
+                        // Skip showing the current user's own cursor/caret (including old connections on reload)
+                        const selfUserId = currentUser.userId || null
+                        const selfUsername = currentUser.username || ""
+
+                        if (selfUserId && uUserId === selfUserId) continue
+                        if (uUsername.toLowerCase() === selfUsername.toLowerCase()) continue
+
+                        const userKey = uUserId || uUsername.toLowerCase()
+
                         // attempt to extract cursor/selection info from common fields
                         let cursorPosition = -1
                         let selectionStart: number | undefined = undefined
@@ -235,10 +249,10 @@ function Editor({ readOnly }: { readOnly?: boolean }) {
                             cursorPosition = st.selection.to
                         }
 
-                        users.push({
-                            username: u.name || u.username || "Anonymous",
+                        const userData = {
+                            username: uUsername || "Anonymous",
                             roomId: currentUser.roomId || "",
-                            userId: u.userId || undefined,
+                            userId: uUserId || undefined,
                             role: u.role || undefined,
                             status: USER_CONNECTION_STATUS.ONLINE,
                             cursorPosition: cursorPosition >= 0 ? cursorPosition : 0,
@@ -247,10 +261,15 @@ function Editor({ readOnly }: { readOnly?: boolean }) {
                             socketId: String(clientId),
                             selectionStart,
                             selectionEnd,
-                        })
+                        }
+
+                        const existing = uniqueUsers.get(userKey)
+                        if (!existing || userData.cursorPosition > 0 || String(clientId) > existing.socketId) {
+                            uniqueUsers.set(userKey, userData)
+                        }
                     }
 
-                    view.dispatch({ effects: updateRemoteUsers.of(users) })
+                    view.dispatch({ effects: updateRemoteUsers.of(Array.from(uniqueUsers.values())) })
                 } catch (e) {
                     console.debug("awareness mapping failed", e)
                 }
