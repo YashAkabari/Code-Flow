@@ -16,7 +16,7 @@ import {
 import { toast } from "react-hot-toast"
 import { Socket, io } from "socket.io-client"
 import { useAppContext } from "./AppContext"
-import { saveRoomAuth } from "@/utils/roomAuth"
+import { saveRoomAuth, loadRoomAuth } from "@/utils/roomAuth"
 import { BACKEND_URL } from "@/config/backend"
 
 const SocketContext = createContext<SocketContextType | null>(null)
@@ -45,6 +45,11 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         setDrawingData,
         setRoom,
     } = useAppContext()
+
+    const currentUserRef = useRef(currentUser)
+    useEffect(() => {
+        currentUserRef.current = currentUser
+    }, [currentUser])
 
     // ✅ SINGLETON SOCKET
     useEffect(() => {
@@ -150,6 +155,29 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         window.location.href = "/"
     }, [socket])
 
+    const handleUserRoleChanged = useCallback(({ userId, newRole, actorName }: any) => {
+        const action = newRole === "ADMIN" ? "promoted to Admin" : "demoted to User"
+
+        setUsers((prev) =>
+            prev.map((u) => (u.userId === userId ? { ...u, role: newRole } : u))
+        )
+
+        const currUser = currentUserRef.current
+        if (currUser && currUser.userId === userId) {
+            toast.success(`You were ${action} by ${actorName}`)
+            setCurrentUser((prev) => ({ ...prev, role: newRole }))
+            
+            const rId = currUser.roomId
+            if (rId) {
+                const auth = loadRoomAuth(rId)
+                if (auth) {
+                    auth.role = newRole
+                    saveRoomAuth(auth)
+                }
+            }
+        }
+    }, [setUsers, setCurrentUser])
+
     // =========================
     // SOCKET LISTENERS
     // =========================
@@ -157,6 +185,23 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
     useEffect(() => {
         if (!socket) return
 
+        const handleConnect = () => {
+            const currUser = currentUserRef.current
+            console.log("socket connected, checking rejoin...", currUser)
+            if (currUser && currUser.roomId) {
+                const auth = loadRoomAuth(currUser.roomId)
+                if (auth?.token) {
+                    hasJoinedRef.current = false
+                    socket.emit(SocketEvent.JOIN_REQUEST, {
+                        roomId: currUser.roomId,
+                        token: auth.token,
+                        username: currUser.username,
+                    })
+                }
+            }
+        }
+
+        socket.on("connect", handleConnect)
         socket.on("connect_error", handleError)
         socket.on(SocketEvent.USERNAME_EXISTS, handleUsernameExist)
         socket.on(SocketEvent.JOIN_ACCEPTED, handleJoiningAccept)
@@ -167,6 +212,7 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         socket.on(SocketEvent.ROOM_UPDATED, setRoom)
         socket.on(SocketEvent.USER_REMOVED, handleUserRemoved)
         socket.on(SocketEvent.ROOM_DELETED, handleRoomDeleted)
+        socket.on(SocketEvent.USER_ROLE_CHANGED, handleUserRoleChanged)
 
         // 🔥 RESET JOIN FLAG
         socket.on("disconnect", () => {
@@ -182,6 +228,7 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
         }, 30000)
 
         return () => {
+            socket.off("connect", handleConnect)
             socket.off("connect_error", handleError)
             socket.off(SocketEvent.USERNAME_EXISTS, handleUsernameExist)
             socket.off(SocketEvent.JOIN_ACCEPTED, handleJoiningAccept)
@@ -192,10 +239,11 @@ const SocketProvider = ({ children }: { children: ReactNode }) => {
             socket.off(SocketEvent.ROOM_UPDATED, setRoom)
             socket.off(SocketEvent.USER_REMOVED, handleUserRemoved)
             socket.off(SocketEvent.ROOM_DELETED, handleRoomDeleted)
+            socket.off(SocketEvent.USER_ROLE_CHANGED, handleUserRoleChanged)
             socket.off("disconnect")
             clearInterval(heartbeatInterval)
         }
-    }, [socket, handleError, handleUsernameExist, handleJoiningAccept, handleUserJoined, handleUserLeft, handleDrawingSync, handleRequestDrawing, handleUserRemoved, handleRoomDeleted, setRoom])
+    }, [socket, handleError, handleUsernameExist, handleJoiningAccept, handleUserJoined, handleUserLeft, handleDrawingSync, handleRequestDrawing, handleUserRemoved, handleRoomDeleted, setRoom, handleUserRoleChanged])
 
     if (!socket) return null
 

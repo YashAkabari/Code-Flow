@@ -46,4 +46,7 @@ export interface CallContextType {
 
   // Socket id of the call owner (the socket that started the call)
   callOwnerSocketId: string | null;
+
+  // Participant userId by socketId mapping
+  userIdBySocketId: Record<string, string>;
 }

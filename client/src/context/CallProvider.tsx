@@ -38,6 +38,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [participants, setParticipants] = useState<string[]>([])
   const [callOwnerSocketId, setCallOwnerSocketId] = useState<string | null>(null)
   const [mutedBySocketId, setMutedBySocketId] = useState<Record<string, boolean>>({})
+  const [userIdBySocketId, setUserIdBySocketId] = useState<Record<string, string>>({})
 
   const [callActive, setCallActive] = useState(false)
   const [callStartedAt, setCallStartedAt] = useState<number | null>(null)
@@ -57,14 +58,38 @@ export function CallProvider({ children }: { children: ReactNode }) {
   // 🎯 CORE ACTIONS
   // =========================
 
+  const leaveCall = useCallback(() => {
+    if (roomId) {
+      safeEmit("call:leave", { roomId })
+    }
+
+    managerRef.current?.cleanup()
+    setInCall(false)
+    if (roomId) localStorage.removeItem(`inCall:${roomId}`)
+    setIsMuted(false)
+  }, [roomId, safeEmit])
+
   const startCall = useCallback(async () => {
     if (!roomId || !socket) return
 
     const manager = managerRef.current
     if (!manager) return
 
-    await manager.initLocalStream()
+    try {
+      await manager.initLocalStream()
+    } catch (err: any) {
+      console.error("[webrtc] failed to get local audio stream:", err)
+      const msg = err?.message || ""
+      if (msg.includes("not supported") || msg.includes("HTTPS")) {
+        toast.error("Voice calls require a secure context (HTTPS or localhost).")
+      } else {
+        toast.error("Microphone access is required to start the voice call.")
+      }
+      return
+    }
+
     setInCall(true)
+    if (roomId) localStorage.setItem(`inCall:${roomId}`, "true")
     setIsMuted(false)
 
     safeEmit("call:mute", { roomId, isMuted: false })
@@ -80,26 +105,34 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const manager = managerRef.current
     if (!manager) return
 
-    await manager.initLocalStream()
+    try {
+      await manager.initLocalStream()
+    } catch (err: any) {
+      console.error("[webrtc] failed to get local audio stream:", err)
+      const msg = err?.message || ""
+      if (msg.includes("not supported") || msg.includes("HTTPS")) {
+        toast.error("Voice calls require a secure context (HTTPS or localhost).")
+      } else {
+        toast.error("Microphone access is required to join the voice call.")
+      }
+      return
+    }
+
     setInCall(true)
+    if (roomId) localStorage.setItem(`inCall:${roomId}`, "true")
     setIsMuted(false)
 
     safeEmit("call:mute", { roomId, isMuted: false })
 
     safeEmit("call:join", { roomId }, (resp: any) => {
-      console.log("existing users", resp)
+      if (resp && resp.error === "no_active_call") {
+        console.log("[webrtc] cannot join: no active call on server")
+        leaveCall()
+      } else {
+        console.log("existing users", resp)
+      }
     })
-  }, [roomId, safeEmit, socket])
-
-  const leaveCall = useCallback(() => {
-    if (roomId) {
-      safeEmit("call:leave", { roomId })
-    }
-
-    managerRef.current?.cleanup()
-    setInCall(false)
-    setIsMuted(false)
-  }, [roomId, safeEmit])
+  }, [roomId, safeEmit, socket, leaveCall])
 
   const toggleMute = useCallback(() => {
     const manager = managerRef.current
@@ -142,6 +175,86 @@ export function CallProvider({ children }: { children: ReactNode }) {
     safeEmit("call:kick-user", { roomId, targetUserId: userId })
   }, [roomId, safeEmit, socket])
 
+  const initiateNegotiation = useCallback(async (peerId: string) => {
+    const manager = managerRef.current
+    if (!manager || !socket) return
+
+    console.log("[webrtc] initiating offer to", peerId)
+    try {
+      const peer = manager.createPeer(peerId)
+      const offer = await peer.createOffer()
+      await peer.setLocalDescription(offer)
+      safeEmit("call:offer", { to: peerId, offer })
+    } catch (err) {
+      console.error("[webrtc] failed to initiate offer to", peerId, err)
+    }
+  }, [safeEmit, socket])
+
+  // 1. Bind local ICE candidate generator
+  useEffect(() => {
+    const manager = managerRef.current
+    if (!manager) return
+    manager.onSignal = (peerId, signal) => {
+      if (signal.type === "ice-candidate") {
+        safeEmit("call:ice", { to: peerId, candidate: signal.candidate })
+      }
+    }
+  }, [safeEmit])
+
+  // 2. Restore call if user was in call before refresh (using connection listener)
+  useEffect(() => {
+    if (!socket || !roomId) return
+
+    const handleConnect = () => {
+      const wasInCall = localStorage.getItem(`inCall:${roomId}`) === "true"
+      if (wasInCall && !inCallRef.current) {
+        console.log("[webrtc] restoring active call after connect/refresh...")
+        void joinCall()
+      }
+    }
+
+    if (socket.connected) {
+      handleConnect()
+    }
+
+    socket.on("connect", handleConnect)
+    return () => {
+      socket.off("connect", handleConnect)
+    }
+  }, [roomId, socket, joinCall])
+
+  // 3. Synchronize peer connections based on call participants
+  useEffect(() => {
+    if (!inCall || !socket || !socket.id) return
+
+    const manager = managerRef.current
+    if (!manager) return
+
+    const selfSocketId = socket.id
+
+    // Close connections for peers that left the call
+    const currentPeers = manager.getPeers()
+    for (const peerId of currentPeers.keys()) {
+      if (!participants.includes(peerId)) {
+        console.log("[webrtc] closing stale peer connection:", peerId)
+        manager.closePeer(peerId)
+      }
+    }
+
+    // Connect to new participants
+    participants.forEach((p) => {
+      if (p === selfSocketId) return
+      if (!manager.hasPeer(p)) {
+        // Deterministic lexicographical check to prevent glare
+        if (selfSocketId < p) {
+          void initiateNegotiation(p)
+        } else {
+          console.log("[webrtc] waiting for offer from lexicographically smaller peer:", p)
+        }
+      }
+    })
+  }, [inCall, participants, socket, initiateNegotiation])
+
   // =========================
   // 🔥 SOCKET LISTENERS FIXED
   // =========================
@@ -155,20 +268,31 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setCallStartedAt(startedAt)
     }
 
-    const onPresence = (state: any) => {
+        const onPresence = (state: any) => {
       if (!state) return
-      setCallActive(state.isActive)
+      setCallActive(state.isActive !== undefined ? state.isActive : true)
       if (state.startedAt) setCallStartedAt(state.startedAt)
       if (state.ownerSocketId) setCallOwnerSocketId(state.ownerSocketId)
       
-      const newParticipants = (state.participants || []).map((p: any) => p.socketId)
+      const newParticipants = (state.participants || []).map((p: any) => 
+        typeof p === "string" ? p : p?.socketId
+      ).filter(Boolean)
       setParticipants(newParticipants)
       
       const newMuted: Record<string, boolean> = {}
+      const newUserIds: Record<string, string> = {}
       ;(state.participants || []).forEach((p: any) => {
-        newMuted[p.socketId] = p.isMuted
+        if (typeof p === "string") {
+          newMuted[p] = !!(state.mutedBySocketId?.[p])
+        } else if (p && p.socketId) {
+          newMuted[p.socketId] = !!p.isMuted
+          if (p.userId) {
+            newUserIds[p.socketId] = p.userId
+          }
+        }
       })
       setMutedBySocketId(newMuted)
+      setUserIdBySocketId(newUserIds)
     }
 
     const onKicked = () => {
@@ -192,6 +316,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setCallStartedAt(startedAt)
       setInCall(true)
       setIsMuted(restoredMuted)
+      if (roomId) localStorage.setItem(`inCall:${roomId}`, "true")
     }
 
     const onJoinedNotify = ({ username }: any) => {
@@ -200,6 +325,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     const onPeerLeft = ({ peerId }: any) => {
       console.log("peer left", peerId)
+      managerRef.current?.closePeer(peerId)
     }
 
     const onEnded = () => {
@@ -211,6 +337,58 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setMutedBySocketId({})
     }
 
+    const onOffer = async ({ from, offer }: any) => {
+      console.log("[webrtc] onOffer from", from)
+      const manager = managerRef.current
+      if (!manager) return
+
+      try {
+        const peer = manager.createPeer(from)
+        await peer.setRemoteDescription(new RTCSessionDescription(offer))
+        
+        const answer = await peer.createAnswer()
+        await peer.setLocalDescription(answer)
+        
+        safeEmit("call:answer", { to: from, answer })
+        await manager.processBufferedCandidates(from)
+      } catch (err) {
+        console.error("[webrtc] error in onOffer handler", err)
+      }
+    }
+
+    const onAnswer = async ({ from, answer }: any) => {
+      console.log("[webrtc] onAnswer from", from)
+      const manager = managerRef.current
+      if (!manager) return
+
+      try {
+        const peer = manager.getPeer(from)
+        if (peer) {
+          await peer.setRemoteDescription(new RTCSessionDescription(answer))
+          await manager.processBufferedCandidates(from)
+        }
+      } catch (err) {
+        console.error("[webrtc] error in onAnswer handler", err)
+      }
+    }
+
+    const onIce = async ({ from, candidate }: any) => {
+      console.debug("[webrtc] onIce from", from)
+      const manager = managerRef.current
+      if (!manager) return
+
+      try {
+        const peer = manager.getPeer(from)
+        if (peer && peer.remoteDescription) {
+          await peer.addIceCandidate(new RTCIceCandidate(candidate))
+        } else {
+          manager.bufferCandidate(from, candidate)
+        }
+      } catch (err) {
+        console.error("[webrtc] error in onIce handler", err)
+      }
+    }
+
     socket.on("call:ringing", onRinging)
     socket.on("call:presence", onPresence)
     socket.on("call:kicked", onKicked)
@@ -219,6 +397,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     socket.on("call:joined-notify", onJoinedNotify)
     socket.on("call:peer-left", onPeerLeft)
     socket.on("call:ended", onEnded)
+    socket.on("call:offer", onOffer)
+    socket.on("call:answer", onAnswer)
+    socket.on("call:ice", onIce)
 
     return () => {
       socket.off("call:ringing", onRinging)
@@ -229,8 +410,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
       socket.off("call:joined-notify", onJoinedNotify)
       socket.off("call:peer-left", onPeerLeft)
       socket.off("call:ended", onEnded)
+      socket.off("call:offer", onOffer)
+      socket.off("call:answer", onAnswer)
+      socket.off("call:ice", onIce)
     }
-  }, [socket, leaveCall])
+  }, [socket, leaveCall, safeEmit, roomId])
 
   // =========================
 
@@ -251,6 +435,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       participants,
       mutedBySocketId,
       callOwnerSocketId,
+      userIdBySocketId,
     }),
     [
       startCall,
@@ -268,6 +453,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       participants,
       mutedBySocketId,
       callOwnerSocketId,
+      userIdBySocketId,
     ]
   )
 

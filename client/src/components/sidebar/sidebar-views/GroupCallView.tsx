@@ -32,6 +32,7 @@ function GroupCallView() {
         participants,
         mutedBySocketId,
         callOwnerSocketId,
+        userIdBySocketId,
     } = useCall()
 
     const selfRole = useMemo(() => {
@@ -49,15 +50,18 @@ function GroupCallView() {
     const participantInfos = useMemo(() => {
         return (participants || [])
             .map((socketId) => {
-                const matched = users.find((u) => u.socketId === socketId)
+                const userId = userIdBySocketId?.[socketId] || null
+                const matched = userId 
+                    ? users.find((u) => u.userId === userId)
+                    : users.find((u) => u.socketId === socketId)
                 const username = matched?.username || "Unknown"
-                const userId = matched?.userId || null
+                const resolvedUserId = matched?.userId || userId
                 const role = matched?.role || null
                 const isSelf = !!selfSocketId && socketId === selfSocketId
                 return {
                     socketId,
                     username,
-                    userId,
+                    userId: resolvedUserId,
                     role,
                     isSelf,
                     isCallOwner:
@@ -70,7 +74,7 @@ function GroupCallView() {
                     return a.isCallOwner ? -1 : 1
                 return a.username.localeCompare(b.username)
             })
-    }, [callOwnerSocketId, isMuted, mutedBySocketId, participants, selfSocketId, users])
+    }, [callOwnerSocketId, isMuted, mutedBySocketId, participants, selfSocketId, users, userIdBySocketId])
 
     const [elapsedSeconds, setElapsedSeconds] = useState<number>(0)
     useEffect(() => {

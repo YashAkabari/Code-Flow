@@ -353,6 +353,12 @@ io.on("connection", (socket) => {
 				} catch (err) {
 					console.warn("failed to build room state after join", err)
 				}
+
+				try {
+					await emitCallPresenceToSocket(socket.id, roomId)
+				} catch (err) {
+					console.warn("failed to emit call presence after join", err)
+				}
 			} catch (err) {
 				console.error("join-request failed", err)
 				io.to(socket.id).emit("error", { message: "join_failed" })
@@ -555,7 +561,7 @@ io.on("connection", (socket) => {
 			})()
 		})
 
-		socket.on("call:join", ({ roomId }: { roomId: string }, cb?: (existingUsers: string[]) => void) => {
+		socket.on("call:join", ({ roomId }: { roomId: string }, cb?: (resp: string[] | { error: string }) => void) => {
 			void (async () => {
 				const user = await userModel.getUserBySocketId(socket.id)
 				if (!user) return
@@ -563,7 +569,7 @@ io.on("connection", (socket) => {
 
 				const state = await getActiveCallState(roomId)
 				if (!state) {
-					if (typeof cb === "function") cb([])
+					if (typeof cb === "function") cb({ error: "no_active_call" })
 					return
 				}
 

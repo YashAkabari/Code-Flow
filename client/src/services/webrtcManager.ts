@@ -6,6 +6,8 @@ export class WebRTCManager {
     private peers: Map<string, RTCPeerConnection> = new Map()
     private localStream: MediaStream | null = null
     private readonly rtcConfig: RTCConfiguration
+    private pendingCandidates: Map<string, RTCIceCandidateInit[]> = new Map()
+    private remoteAudios: Map<string, HTMLAudioElement> = new Map()
 
     public onSignal?: (peerId: string, signal: any) => void
     public onTrack?: (peerId: string, track: MediaStreamTrack, stream: MediaStream) => void
@@ -19,6 +21,9 @@ export class WebRTCManager {
                         urls: [
                             "stun:stun.l.google.com:19302",
                             "stun:stun1.l.google.com:19302",
+                            "stun:stun2.l.google.com:19302",
+                            "stun:stun3.l.google.com:19302",
+                            "stun:stun4.l.google.com:19302",
                         ],
                     },
                 ],
@@ -43,6 +48,10 @@ export class WebRTCManager {
 
     async initLocalStream(): Promise<MediaStream> {
         if (this.localStream) return this.localStream
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error("MediaDevices API is not supported in this browser. Ensure you are using HTTPS or localhost.")
+        }
 
         this.localStream = await navigator.mediaDevices.getUserMedia({
             audio: {
@@ -76,15 +85,65 @@ export class WebRTCManager {
         }
 
         peer.ontrack = (event) => {
-            const stream = event.streams[0] ?? new MediaStream([event.track])
-            this.onTrack?.(peerId, event.track, stream)
+            const remoteStream = event.streams[0] ?? new MediaStream([event.track])
+            this.playRemoteStream(peerId, remoteStream)
+            this.onTrack?.(peerId, event.track, remoteStream)
         }
 
         this.peers.set(peerId, peer)
         return peer
     }
 
+    bufferCandidate(peerId: string, candidate: RTCIceCandidateInit): void {
+        const list = this.pendingCandidates.get(peerId) ?? []
+        list.push(candidate)
+        this.pendingCandidates.set(peerId, list)
+    }
+
+    async processBufferedCandidates(peerId: string): Promise<void> {
+        const peer = this.peers.get(peerId)
+        if (!peer || !peer.remoteDescription) return
+
+        const candidates = this.pendingCandidates.get(peerId) ?? []
+        this.pendingCandidates.delete(peerId)
+
+        for (const candidate of candidates) {
+            try {
+                await peer.addIceCandidate(new RTCIceCandidate(candidate))
+            } catch (err) {
+                console.error("[webrtc] failed to add buffered ICE candidate", err)
+            }
+        }
+    }
+
+    private playRemoteStream(peerId: string, stream: MediaStream): void {
+        this.stopRemoteStream(peerId)
+
+        const audio = new Audio()
+        audio.srcObject = stream
+        audio.autoplay = true
+        audio.play().catch((err) => {
+            console.error("[webrtc] error playing remote stream for peer", peerId, err)
+        })
+        this.remoteAudios.set(peerId, audio)
+    }
+
+    private stopRemoteStream(peerId: string): void {
+        const audio = this.remoteAudios.get(peerId)
+        if (audio) {
+            try {
+                audio.pause()
+                audio.srcObject = null
+            } catch {
+                // ignore
+            }
+            this.remoteAudios.delete(peerId)
+        }
+    }
+
     closePeer(peerId: string): void {
+        this.stopRemoteStream(peerId)
+        this.pendingCandidates.delete(peerId)
         const peer = this.peers.get(peerId)
         if (!peer) return
         try {
@@ -122,5 +181,10 @@ export class WebRTCManager {
     cleanup(): void {
         this.closeAllPeers()
         this.stopLocalStream()
+        this.pendingCandidates.clear()
+        for (const peerId of Array.from(this.remoteAudios.keys())) {
+            this.stopRemoteStream(peerId)
+        }
+        this.remoteAudios.clear()
     }
 }

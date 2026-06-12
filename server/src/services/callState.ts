@@ -185,18 +185,16 @@ export const clearPendingDisconnectUntil = async (roomId: string, userId: string
 }
 
 export const buildCallPresencePayload = (state: ActiveCallState) => {
-	const participants = Array.from(state.participantsByUserId.values())
-	const mutedBySocketId: Record<string, boolean> = {}
-
-	for (const [userId, socketId] of state.participantsByUserId.entries()) {
-		if (!socketId) continue
-		mutedBySocketId[socketId] = !!state.selfMutedByUserId.get(userId)
-	}
+	const participants = Array.from(state.participantsByUserId.entries()).map(([userId, socketId]) => ({
+		socketId,
+		userId,
+		isMuted: !!state.selfMutedByUserId.get(userId),
+	}))
 
 	return {
+		isActive: true,
 		ownerSocketId: state.ownerSocketId,
 		startedAt: state.startedAt,
 		participants,
-		mutedBySocketId,
 	}
 }
