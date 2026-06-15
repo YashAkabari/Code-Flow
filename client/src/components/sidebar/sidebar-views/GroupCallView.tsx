@@ -33,6 +33,7 @@ function GroupCallView() {
         mutedBySocketId,
         callOwnerSocketId,
         userIdBySocketId,
+        usernameByUserId,
     } = useCall()
 
     const selfRole = useMemo(() => {
@@ -54,7 +55,8 @@ function GroupCallView() {
                 const matched = userId 
                     ? users.find((u) => u.userId === userId)
                     : users.find((u) => u.socketId === socketId)
-                const username = matched?.username || "Unknown"
+                const cachedUsername = (userId && usernameByUserId?.[userId]) || null
+                const username = matched?.username || cachedUsername || "Unknown"
                 const resolvedUserId = matched?.userId || userId
                 const role = matched?.role || null
                 const isSelf = !!selfSocketId && socketId === selfSocketId
@@ -74,7 +76,7 @@ function GroupCallView() {
                     return a.isCallOwner ? -1 : 1
                 return a.username.localeCompare(b.username)
             })
-    }, [callOwnerSocketId, isMuted, mutedBySocketId, participants, selfSocketId, users, userIdBySocketId])
+    }, [callOwnerSocketId, isMuted, mutedBySocketId, participants, selfSocketId, users, userIdBySocketId, usernameByUserId])
 
     const [elapsedSeconds, setElapsedSeconds] = useState<number>(0)
     useEffect(() => {
@@ -267,7 +269,7 @@ function GroupCallView() {
                                         actionButtonBase +
                                         " bg-danger text-white hover:opacity-90"
                                     }
-                                    onClick={leaveCall}
+                                    onClick={() => leaveCall()}
                                     title="Leave meeting"
                                 >
                                     <IoCall size={16} />

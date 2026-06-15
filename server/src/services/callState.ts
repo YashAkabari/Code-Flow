@@ -13,6 +13,7 @@ export type ActiveCallState = {
 	participantsByUserId: Map<string, string> // userId -> socketId
 	selfMutedByUserId: Map<string, boolean>
 	pendingDisconnectUntilByUserId: Map<string, number>
+	usernamesByUserId: Map<string, string> // userId -> username
 }
 
 type StoredCallState = {
@@ -22,6 +23,7 @@ type StoredCallState = {
 	participantsByUserId: Record<string, string>
 	selfMutedByUserId: Record<string, boolean>
 	pendingDisconnectUntilByUserId: Record<string, number>
+	usernamesByUserId: Record<string, string>
 }
 
 const localCalls = new Map<string, StoredCallState>()
@@ -36,6 +38,7 @@ const cloneStoredCallState = (state: StoredCallState): StoredCallState => ({
 	participantsByUserId: { ...state.participantsByUserId },
 	selfMutedByUserId: { ...state.selfMutedByUserId },
 	pendingDisconnectUntilByUserId: { ...state.pendingDisconnectUntilByUserId },
+	usernamesByUserId: { ...state.usernamesByUserId },
 })
 
 const cloneRuntimeCallState = (state: ActiveCallState): ActiveCallState => ({
@@ -45,6 +48,7 @@ const cloneRuntimeCallState = (state: ActiveCallState): ActiveCallState => ({
 	participantsByUserId: new Map(state.participantsByUserId),
 	selfMutedByUserId: new Map(state.selfMutedByUserId),
 	pendingDisconnectUntilByUserId: new Map(state.pendingDisconnectUntilByUserId),
+	usernamesByUserId: new Map(state.usernamesByUserId),
 })
 
 const toStoredCallState = (state: ActiveCallState): StoredCallState => ({
@@ -54,6 +58,7 @@ const toStoredCallState = (state: ActiveCallState): StoredCallState => ({
 	participantsByUserId: Object.fromEntries(state.participantsByUserId.entries()),
 	selfMutedByUserId: Object.fromEntries(state.selfMutedByUserId.entries()),
 	pendingDisconnectUntilByUserId: Object.fromEntries(state.pendingDisconnectUntilByUserId.entries()),
+	usernamesByUserId: Object.fromEntries(state.usernamesByUserId.entries()),
 })
 
 const toRuntimeCallState = (state: StoredCallState): ActiveCallState => ({
@@ -67,6 +72,7 @@ const toRuntimeCallState = (state: StoredCallState): ActiveCallState => ({
 	pendingDisconnectUntilByUserId: new Map(
 		Object.entries(state.pendingDisconnectUntilByUserId).map(([userId, expiresAt]) => [userId, Number(expiresAt)]),
 	),
+	usernamesByUserId: new Map(Object.entries(state.usernamesByUserId || {})),
 })
 
 const readStoredCallState = async (roomId: string): Promise<StoredCallState | null> => {
@@ -188,6 +194,7 @@ export const buildCallPresencePayload = (state: ActiveCallState) => {
 	const participants = Array.from(state.participantsByUserId.entries()).map(([userId, socketId]) => ({
 		socketId,
 		userId,
+		username: state.usernamesByUserId?.get(userId) || "Unknown",
 		isMuted: !!state.selfMutedByUserId.get(userId),
 	}))
 

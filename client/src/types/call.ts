@@ -18,7 +18,7 @@ export interface CallContextType {
   startCall: () => Promise<void>;
   // Non-owner: joins only when callActive
   joinCall: () => Promise<void>;
-  leaveCall: () => void;
+  leaveCall: (emitEvent?: boolean) => void;
   // Owner/Admin: ends for everyone
   endCallForAll: () => Promise<void>;
 
@@ -49,4 +49,7 @@ export interface CallContextType {
 
   // Participant userId by socketId mapping
   userIdBySocketId: Record<string, string>;
+
+  // Participant username by userId mapping
+  usernameByUserId: Record<string, string>;
 }

@@ -39,6 +39,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [callOwnerSocketId, setCallOwnerSocketId] = useState<string | null>(null)
   const [mutedBySocketId, setMutedBySocketId] = useState<Record<string, boolean>>({})
   const [userIdBySocketId, setUserIdBySocketId] = useState<Record<string, string>>({})
+  const [usernameByUserId, setUsernameByUserId] = useState<Record<string, string>>({})
 
   const [callActive, setCallActive] = useState(false)
   const [callStartedAt, setCallStartedAt] = useState<number | null>(null)
@@ -58,8 +59,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   // 🎯 CORE ACTIONS
   // =========================
 
-  const leaveCall = useCallback(() => {
-    if (roomId) {
+  const leaveCall = useCallback((emitEvent = true) => {
+    if (roomId && emitEvent) {
       safeEmit("call:leave", { roomId })
     }
 
@@ -152,7 +153,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     safeEmit("call:end", { roomId })
 
-    leaveCall()
+    leaveCall(false)
     setCallActive(false)
     setCallStartedAt(null)
     setParticipants([])
@@ -259,6 +260,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
   // 🔥 SOCKET LISTENERS FIXED
   // =========================
 
+  const joinCallRef = useRef(joinCall)
+  useEffect(() => {
+    joinCallRef.current = joinCall
+  }, [joinCall])
+
   useEffect(() => {
     if (!socket) return
 
@@ -266,9 +272,43 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setCallActive(true)
       setCallOwnerSocketId(ownerSocketId)
       setCallStartedAt(startedAt)
+
+      if (!inCallRef.current && socket.id !== ownerSocketId) {
+        toast((t) => (
+          <div className="flex flex-col gap-2 p-1">
+            <p className="text-sm font-medium text-white">
+              A group audio call has started in this room!
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => {
+                  toast.dismiss(t.id)
+                  void joinCallRef.current()
+                }}
+                className="rounded bg-primary px-3 py-1 text-xs font-semibold text-black hover:opacity-90 focus:outline-none"
+              >
+                Join Call
+              </button>
+              <button
+                onClick={() => toast.dismiss(t.id)}
+                className="rounded bg-darkHover border border-darkHover px-2 py-1 text-xs font-medium text-gray-300 hover:text-white focus:outline-none"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ), {
+          duration: 10000,
+          style: {
+            background: "#1e1e2e",
+            color: "#fff",
+            border: "1px solid #313244",
+          },
+        })
+      }
     }
 
-        const onPresence = (state: any) => {
+    const onPresence = (state: any) => {
       if (!state) return
       setCallActive(state.isActive !== undefined ? state.isActive : true)
       if (state.startedAt) setCallStartedAt(state.startedAt)
@@ -281,6 +321,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       
       const newMuted: Record<string, boolean> = {}
       const newUserIds: Record<string, string> = {}
+      const newUsernames: Record<string, string> = {}
       ;(state.participants || []).forEach((p: any) => {
         if (typeof p === "string") {
           newMuted[p] = !!(state.mutedBySocketId?.[p])
@@ -288,11 +329,15 @@ export function CallProvider({ children }: { children: ReactNode }) {
           newMuted[p.socketId] = !!p.isMuted
           if (p.userId) {
             newUserIds[p.socketId] = p.userId
+            if (p.username) {
+              newUsernames[p.userId] = p.username
+            }
           }
         }
       })
       setMutedBySocketId(newMuted)
       setUserIdBySocketId(newUserIds)
+      setUsernameByUserId((prev) => ({ ...prev, ...newUsernames }))
     }
 
     const onKicked = () => {
@@ -329,7 +374,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }
 
     const onEnded = () => {
-      leaveCall()
+      leaveCall(false)
       setCallActive(false)
       setCallStartedAt(null)
       setCallOwnerSocketId(null)
@@ -436,6 +481,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       mutedBySocketId,
       callOwnerSocketId,
       userIdBySocketId,
+      usernameByUserId,
     }),
     [
       startCall,
@@ -454,6 +500,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       mutedBySocketId,
       callOwnerSocketId,
       userIdBySocketId,
+      usernameByUserId,
     ]
   )
 
